@@ -93,7 +93,7 @@ export default function DashboardPage() {
             <InterviewCard type="dsa" title="DSA Interview" description="Sharpen coding and algorithm communication." />
             <InterviewCard type="system-design" title="System Design Interview" description="Practice architecture whiteboard conversations." />
             <InterviewCard type="resume" title="Resume-Based Interview" description="Role-specific drilling from your resume context." />
-            <InterviewCard type="vsat" title="VSAT Interview" description="Practice Vedam admissions interview flow." />
+            <InterviewCard type="vsat" title="VSAT Interview" description="Class 12 maths, logical reasoning, and Vedam admissions flow." />
           </div>
         </section>
 

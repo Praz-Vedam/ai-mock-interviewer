@@ -1,3 +1,4 @@
+import { getSebRequestHeaders } from "@/lib/seb/client-headers";
 import { DifficultyLevel, InterviewType, ModelProvider, TurnFeedbackContext } from "@/types/interview";
 
 export async function generateInterviewerReply(input: {
@@ -11,9 +12,10 @@ export async function generateInterviewerReply(input: {
   feedbackContext?: TurnFeedbackContext;
   isOpening?: boolean;
 }): Promise<string> {
+  const sebHeaders = await getSebRequestHeaders();
   const res = await fetch("/api/interview", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", ...sebHeaders },
     body: JSON.stringify(input),
   });
   if (!res.ok) throw new Error("Failed to get AI response");

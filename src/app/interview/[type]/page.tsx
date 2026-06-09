@@ -32,7 +32,7 @@ const validTypes: InterviewType[] = ["hr", "dsa", "system-design", "resume", "vs
 
 export default function InterviewPage() {
   const params = useParams<{ type: string }>();
-  const { start, stop, isRecording, isSupported } = useSpeechInterview();
+  const { start, stop, finishSpeaking, isRecording, isSupported } = useSpeechInterview();
 
   const {
     setInterviewType,
@@ -114,7 +114,13 @@ export default function InterviewPage() {
               <AIAvatar speaking={isAiSpeaking} />
               <div className="flex-1">
                 <p className="text-sm text-zinc-300">
-                  {isAiSpeaking ? "AI Interviewer is speaking..." : isProcessing ? "Analyzing response..." : "Listening..."}
+                  {isAiSpeaking
+                    ? "AI Interviewer is speaking..."
+                    : isProcessing
+                      ? "Analyzing response..."
+                      : isRecording
+                        ? "Listening — press Done speaking when you finish your answer"
+                        : "Ready to start"}
                 </p>
                 <AudioWaveform active={isAiSpeaking || isRecording} />
               </div>
@@ -129,9 +135,12 @@ export default function InterviewPage() {
           <InterviewControls
             isRecording={isRecording}
             isProcessing={isProcessing}
+            isAiSpeaking={isAiSpeaking}
+            hasAnswer={Boolean(interimText.trim())}
             isSupported={isSupported}
             onStart={start}
             onStop={stop}
+            onFinishSpeaking={finishSpeaking}
           />
         </section>
 

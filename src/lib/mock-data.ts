@@ -84,7 +84,7 @@ export const interviewTypeMeta = {
     label: "VSAT Interview",
     icon: "GraduationCap",
     color: "from-rose-500 to-pink-600",
-    description: "Vedam admissions flow across motivation, academics, and fit.",
+    description: "Vedam admissions flow with Class 12 maths, logical reasoning, and fit.",
   },
 } as const;
 

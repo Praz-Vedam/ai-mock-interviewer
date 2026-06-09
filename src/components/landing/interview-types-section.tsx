@@ -34,7 +34,7 @@ export function InterviewTypesSection() {
           <InterviewCard
             type="vsat"
             title="VSAT Interview"
-            description="Vedam admissions interview flow with motivation, academics, and fit."
+            description="Vedam admissions with Class 12 maths, logical reasoning, motivation, and fit."
           />
         </div>
       </div>

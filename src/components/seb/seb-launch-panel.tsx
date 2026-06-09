@@ -22,7 +22,8 @@ export function SebLaunchPanel({ interviewType = "hr" }: SebLaunchPanelProps) {
           <div>
             <h3 className="font-semibold text-white">Proctored mode (Safe Exam Browser)</h3>
             <p className="mt-1 text-sm text-zinc-400">
-              Download a config file and launch the interview inside SEB for a locked-down session.
+              Download a fresh config and launch inside SEB 3.4+ for macOS. Re-download if you saw
+              a classic WebView warning.
             </p>
           </div>
         </div>

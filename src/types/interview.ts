@@ -3,7 +3,7 @@ export type InterviewType = "hr" | "dsa" | "system-design" | "resume" | "vsat";
 export type TranscriptRole = "candidate" | "interviewer" | "system";
 
 export type DifficultyLevel = "easy" | "medium" | "hard";
-export type ModelProvider = "auto" | "grok" | "groq" | "huggingface";
+export type ModelProvider = "auto" | "ollama" | "grok" | "groq" | "huggingface";
 export type InterviewRoundStage = "intro" | "deep-dive" | "cross-questioning" | "wrap-up";
 
 export interface TranscriptEntry {

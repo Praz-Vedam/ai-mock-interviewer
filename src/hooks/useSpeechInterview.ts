@@ -10,11 +10,9 @@ import { detectFillerWords } from "@/utils/filler-words";
 import { computeConfidenceScore, estimateWordsPerMinute } from "@/utils/confidence";
 import { getRoundStage } from "@/services/prompt-engine";
 
-const SILENCE_MS = 2500;
-
 export function useSpeechInterview() {
   const recognitionRef = useRef<SpeechRecognition | null>(null);
-  const silenceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingAnswerRef = useRef("");
   const responseStartRef = useRef(Date.now());
   const processingRef = useRef(false);
 
@@ -141,15 +139,17 @@ export function useSpeechInterview() {
     ]
   );
 
-  const resetSilenceTimer = useCallback(
-    (pendingText: string) => {
-      if (silenceTimerRef.current) clearTimeout(silenceTimerRef.current);
-      silenceTimerRef.current = setTimeout(() => {
-        if (pendingText.trim()) processCandidateResponse(pendingText);
-      }, SILENCE_MS);
-    },
-    [processCandidateResponse]
-  );
+  const finishSpeaking = useCallback(() => {
+    if (processingRef.current) return;
+
+    const text =
+      useInterviewStore.getState().interimText.trim() || pendingAnswerRef.current.trim();
+    if (!text) return;
+
+    pendingAnswerRef.current = "";
+    setInterimText("");
+    void processCandidateResponse(text);
+  }, [processCandidateResponse, setInterimText]);
 
   const start = useCallback(async () => {
     if (!isSpeechRecognitionSupported()) {
@@ -161,6 +161,8 @@ export function useSpeechInterview() {
     }
 
     markResponseStart();
+    pendingAnswerRef.current = "";
+    setInterimText("");
     setRecording(true);
 
     const opening = await generateInterviewerReply({
@@ -181,12 +183,16 @@ export function useSpeechInterview() {
 
     const recognition = createSpeechRecognizer({
       onInterim: (text) => {
-        setInterimText(text);
-        resetSilenceTimer(text);
+        const combined = pendingAnswerRef.current
+          ? `${pendingAnswerRef.current} ${text}`.trim()
+          : text;
+        setInterimText(combined);
       },
       onFinal: (text) => {
-        setInterimText("");
-        processCandidateResponse(text);
+        pendingAnswerRef.current = pendingAnswerRef.current
+          ? `${pendingAnswerRef.current} ${text}`.trim()
+          : text;
+        setInterimText(pendingAnswerRef.current);
       },
       onEnd: () => {
         if (useInterviewStore.getState().isRecording) {
@@ -205,7 +211,6 @@ export function useSpeechInterview() {
     markResponseStart,
     processCandidateResponse,
     pushTranscript,
-    resetSilenceTimer,
     resumeText,
     setAiSpeaking,
     setInterimText,
@@ -214,14 +219,15 @@ export function useSpeechInterview() {
   ]);
 
   const stop = useCallback(() => {
-    if (silenceTimerRef.current) clearTimeout(silenceTimerRef.current);
     recognitionRef.current?.stop();
     stopSpeaking();
+    pendingAnswerRef.current = "";
+    setInterimText("");
     setRecording(false);
     setAiSpeaking(false);
     setProcessing(false);
     processingRef.current = false;
-  }, [setAiSpeaking, setProcessing, setRecording]);
+  }, [setAiSpeaking, setInterimText, setProcessing, setRecording]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -231,19 +237,28 @@ export function useSpeechInterview() {
         if (isRecording) stop();
         else start();
       }
+      if (e.code === "Enter" && isRecording) {
+        e.preventDefault();
+        finishSpeaking();
+      }
       if (e.code === "Escape" && isRecording) stop();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [isRecording, start, stop]);
+  }, [finishSpeaking, isRecording, start, stop]);
 
   useEffect(() => {
     return () => {
       recognitionRef.current?.stop();
       stopSpeaking();
-      if (silenceTimerRef.current) clearTimeout(silenceTimerRef.current);
     };
   }, []);
 
-  return { start, stop, isRecording, isSupported: isSpeechRecognitionSupported() };
+  return {
+    start,
+    stop,
+    finishSpeaking,
+    isRecording,
+    isSupported: isSpeechRecognitionSupported(),
+  };
 }

@@ -60,11 +60,13 @@ NEXT_PUBLIC_SEB_REQUIRED=true
 NEXT_PUBLIC_APP_URL=https://your-deployed-app.example
 ```
 
-1. Install [Safe Exam Browser](https://safeexambrowser.org/download_en.html).
-2. From the dashboard or interview gate, download a `.seb` config (`/api/seb/config?type=hr`).
+1. Install [Safe Exam Browser 3.4+ for macOS](https://safeexambrowser.org/download_en.html).
+2. From the dashboard or interview gate, download a **fresh** `.seb` config (`/api/seb/config?type=hr`).
 3. Open the config in SEB to launch the locked interview URL.
 
-The server verifies the `X-SafeExamBrowser-ConfigKeyHash` header on API calls. Config metadata is available at `/api/seb/config?type=hr&format=json`.
+Configs use the modern **WKWebView** engine on Mac (required since Apple deprecated the classic WebView). If you see a "classic WebView" warning, delete old `.seb` files and download a new config.
+
+The app validates sessions via the **SEB JavaScript API** (config key hash forwarded from the browser). Config metadata is available at `/api/seb/config?type=hr&format=json`.
 
 ## Project Structure
 

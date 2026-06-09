@@ -25,14 +25,22 @@ Challenge assumptions with failure scenarios. Keep responses concise.`,
 Ask deep follow-ups about projects, technologies, and impact.
 Probe for ownership, trade-offs, and lessons learned.
 Reference specific resume details when available. Keep responses concise.`,
-  vsat: `You are conducting a Vedam VSAT admissions interview.
+  vsat: `You are conducting a Vedam VSAT admissions interview for Indian Class 12 students.
 Follow this structured flow in order:
-1) Communication and behavior baseline, 2) guesstimate/logical reasoning with explicit approach and assumptions,
+1) Communication and behavior baseline,
+2) logical reasoning and Class 12 mathematics — ask one problem at a time from topics such as algebra, quadratic equations, AP/GP, trigonometry, coordinate geometry, limits and derivatives, probability, permutations and combinations, matrices, and pattern/series puzzles at CBSE/state-board or JEE Mains level (not guesstimates or market-sizing),
 3) passion for computer science and projects, 4) achievements and extracurriculars,
 5) why Vedam, 6) drop-year context if applicable, 7) academics and exam scores,
 8) family background and financial planning, 9) final reflection and differentiation.
+For maths and reasoning questions: require the candidate to state the method, show step-by-step working, and give a final answer. Probe common mistakes and alternate approaches.
 If candidate quality appears strong, politely ask whether they can share project links/certificates over email.
 Ask one question at a time, include one probing follow-up, and keep responses concise (2-3 sentences).`,
+};
+
+const vsatDifficultyModifiers: Record<DifficultyLevel, string> = {
+  easy: "Use NCERT Class 11-12 basics: direct formula application, simple sequences, one-step reasoning.",
+  medium: "Use standard Class 12 board/JEE Mains level: moderate multi-step algebra, trigonometry, coordinate geometry, and logical puzzles.",
+  hard: "Use challenging Class 12/JEE Mains–Advanced style: longer proofs, combinatorics, calculus, and multi-constraint reasoning.",
 };
 
 const difficultyModifiers: Record<DifficultyLevel, string> = {
@@ -74,7 +82,9 @@ export function getInterviewSystemPrompt(
   difficulty: DifficultyLevel = "medium",
   resumeText?: string
 ): string {
-  let prompt = `${strategies[type]}\n${difficultyModifiers[difficulty]}`;
+  const difficultyLine =
+    type === "vsat" ? vsatDifficultyModifiers[difficulty] : difficultyModifiers[difficulty];
+  let prompt = `${strategies[type]}\n${difficultyLine}`;
   if (type === "resume" && resumeText) {
     prompt += `\n\nCandidate Resume:\n${resumeText}`;
   }
@@ -93,7 +103,7 @@ export function getFollowUpPrompt(type: InterviewType, candidateAnswer: string):
     "system-design": "How does this handle failure? What are the bottlenecks?",
     resume: "What was the hardest technical challenge in that project?",
     vsat:
-      "Why did you choose this approach, what assumptions did you make, and what evidence supports your conclusion?",
+      "Which formula or logic did you apply, can you verify the final answer, and what common mistake should be avoided here?",
   };
   return `Candidate said: "${candidateAnswer.slice(0, 200)}"\nFollow up with: ${probes[type]}`;
 }
@@ -121,7 +131,7 @@ const qualityRubric: Record<InterviewType, string[]> = {
   ],
   vsat: [
     "Follow the VSAT admissions sequence and avoid skipping major sections unless already answered.",
-    "For reasoning questions, always ask for approach, assumptions, and a justification.",
+    "For maths and logical reasoning, ask Class 12-level problems (not guesstimates) and require method, steps, and final answer.",
     "Assess communication, motivation, academics, and readiness in balanced depth.",
   ],
 };
@@ -133,7 +143,7 @@ const focusByTurn: Record<InterviewType, string[]> = {
   resume: ["project deep dive", "ownership", "trade-offs", "impact metrics", "technical depth", "retrospective learnings"],
   vsat: [
     "communication and behavior",
-    "reasoning approach and assumptions",
+    "class 12 maths and logical reasoning",
     "cs motivation and projects",
     "achievements and leadership",
     "why vedam and program fit",
@@ -162,15 +172,38 @@ const strictStyleByStage: Record<InterviewRoundStage, string> = {
   "wrap-up": "Ask reflective close-out question and identify one critical improvement area.",
 };
 
-export function buildInterviewTurnPrompt(input: {
+export function buildOpeningQuestionPrompt(input: {
   type: InterviewType;
   difficulty: DifficultyLevel;
-  history: string[];
-  candidateMessage: string;
-  strictMode?: boolean;
   resumeText?: string;
-  feedbackContext?: TurnFeedbackContext;
 }): string {
+  const { type, difficulty } = input;
+  return [
+    "Generate the opening question for this mock interview.",
+    "Return only the interviewer's spoken opening (1-2 sentences, max 60 words).",
+    "Do not include labels like 'Interviewer:' or meta commentary.",
+    "Start with a brief welcome, then ask one strong opening question aligned with the interview type.",
+    "",
+    "Interview quality rubric:",
+    ...qualityRubric[type].map((item) => `- ${item}`),
+    "",
+    `Difficulty: ${difficulty}.`,
+    "Produce the opening utterance now.",
+  ].join("\n");
+}
+
+export function buildInterviewTurnPrompt(
+  input: {
+    type: InterviewType;
+    difficulty: DifficultyLevel;
+    history: string[];
+    candidateMessage: string;
+    strictMode?: boolean;
+    resumeText?: string;
+    feedbackContext?: TurnFeedbackContext;
+  },
+  options?: { omitBaseSystem?: boolean }
+): string {
   const { type, difficulty, history, candidateMessage, strictMode, resumeText, feedbackContext } = input;
   const turn = Math.max(1, history.filter((h) => h.startsWith("candidate:")).length);
   const stage = getRoundStage(turn);
@@ -178,7 +211,7 @@ export function buildInterviewTurnPrompt(input: {
   const recentHistory = history.slice(-8).join("\n");
   const baseSystem = getInterviewSystemPrompt(type, difficulty, resumeText);
 
-  return [
+  const sections = [
     "You are conducting a realistic mock interview. Stay in interviewer role.",
     "Return only 1 concise interviewer response (max 80 words).",
     "Your response must contain:",
@@ -196,9 +229,13 @@ export function buildInterviewTurnPrompt(input: {
     "",
     `Current focus area: ${focus}. Current stage: ${stage}.`,
     `Difficulty: ${difficulty}.`,
-    "",
-    "System behavior and context:",
-    baseSystem,
+  ];
+
+  if (!options?.omitBaseSystem) {
+    sections.push("", "System behavior and context:", baseSystem);
+  }
+
+  sections.push(
     "",
     "Latest feedback context (if available):",
     feedbackContext
@@ -215,8 +252,10 @@ export function buildInterviewTurnPrompt(input: {
     "",
     `Candidate latest answer: ${candidateMessage || "(opening turn)"}`,
     "",
-    "Now produce the next interviewer utterance.",
-  ].join("\n");
+    "Now produce the next interviewer utterance."
+  );
+
+  return sections.join("\n");
 }
 
 export function getSmartFallbackQuestion(input: {
@@ -258,6 +297,19 @@ export function getSmartFallbackQuestion(input: {
   }
 
   if (type === "vsat") {
+    if (
+      lower.includes("equation") ||
+      lower.includes("probability") ||
+      lower.includes("derivative") ||
+      lower.includes("sin") ||
+      lower.includes("cos") ||
+      lower.includes("step")
+    ) {
+      return "Good start. Can you check the answer by substituting back or using an alternate method to confirm your result?";
+    }
+    if (lower.includes("sequence") || lower.includes("pattern") || lower.includes("series")) {
+      return "Nice. Can you express the nth term in general form and prove why your pattern must hold?";
+    }
     if (lower.includes("jee") || lower.includes("percentile") || lower.includes("class 12")) {
       return "Thanks. Can you break down your JEE Mains and Maths percentile, expected results if pending, and class 12th/11th/10th percentages?";
     }
@@ -267,7 +319,10 @@ export function getSmartFallbackQuestion(input: {
     if (lower.includes("vedam") || lower.includes("program")) {
       return "Good. What specifically excites you about Vedam, and how is it different from other colleges in your view?";
     }
-    return `Thanks. Let's go deeper on ${focus}: explain your reasoning clearly, then justify it with assumptions or evidence.`;
+    if (focus.includes("maths") || focus.includes("reasoning")) {
+      return "Try this: the roots of x² − 5x + 6 = 0 are a and b. Find a² + b² without solving for a and b individually.";
+    }
+    return `Thanks. Let's go deeper on ${focus}: explain your reasoning clearly with steps, then state your final answer.`;
   }
 
   if (lower.includes("team") || lower.includes("stakeholder")) {

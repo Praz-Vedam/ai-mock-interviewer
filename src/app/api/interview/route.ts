@@ -3,6 +3,7 @@ import { isSebRequestAllowed } from "@/lib/seb/verify-server";
 import { isSebEnforcementEnabled } from "@/lib/seb/env";
 import {
   buildInterviewTurnPrompt,
+  buildOpeningQuestionPrompt,
   getRoundStage,
   getInterviewSystemPrompt,
   getOpeningQuestion,
@@ -29,13 +30,72 @@ const fallbackQuestions: Record<InterviewType, string[]> = {
   ],
   vsat: [
     "Why should Vedam accept your application, and what differentiates you from other candidates?",
-    "Can you explain your approach to this guesstimate and the assumptions you made?",
+    "If sin θ + cos θ = 1, find the value of sin θ · cos θ. Show each step of your solution.",
+    "How many 3-digit numbers can be formed using digits 1, 2, 3, 4, 5 without repetition? Explain your counting method.",
   ],
 };
 
 function pickFallback(type: InterviewType): string {
   const pool = fallbackQuestions[type];
   return pool[Math.floor(Math.random() * pool.length)];
+}
+
+function cleanModelReply(raw: string | undefined | null): string | null {
+  if (!raw) return null;
+  const cleaned = raw
+    .replace(/^interviewer:\s*/i, "")
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .join(" ");
+  return cleaned.slice(0, 360) || null;
+}
+
+function getOllamaConfig(): { baseUrl: string; model: string } | null {
+  const baseUrl = process.env.OLLAMA_BASE_URL?.trim();
+  if (!baseUrl) return null;
+  return {
+    baseUrl: baseUrl.replace(/\/$/, ""),
+    model: process.env.OLLAMA_CHAT_MODEL ?? process.env.OLLAMA_MODEL ?? "gemma4:26b",
+  };
+}
+
+async function queryOllamaModel(
+  baseUrl: string,
+  model: string,
+  systemPrompt: string,
+  userPrompt: string
+): Promise<string | null> {
+  const temperature = Number(process.env.AI_TEMPERATURE ?? "0.35");
+  const maxTokens = Number(process.env.AI_MAX_NEW_TOKENS ?? "180");
+  const response = await fetch(`${baseUrl}/api/chat`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "ngrok-skip-browser-warning": "true",
+    },
+    body: JSON.stringify({
+      model,
+      messages: [
+        { role: "system", content: systemPrompt },
+        { role: "user", content: userPrompt },
+      ],
+      stream: false,
+      options: {
+        temperature,
+        num_predict: maxTokens,
+      },
+    }),
+  });
+
+  if (!response.ok) return null;
+
+  const data = (await response.json()) as {
+    message?: { content?: string };
+    error?: string;
+  };
+  if (data.error) return null;
+  return cleanModelReply(data.message?.content);
 }
 
 async function queryHfModel(model: string, token: string, prompt: string): Promise<string | null> {
@@ -69,14 +129,7 @@ async function queryHfModel(model: string, token: string, prompt: string): Promi
   const generated = Array.isArray(data) ? data[0]?.generated_text : data.generated_text;
   if (!generated) return null;
 
-  const cleaned = generated
-    .replace(/^interviewer:\s*/i, "")
-    .split("\n")
-    .map((line) => line.trim())
-    .filter(Boolean)
-    .join(" ");
-
-  return cleaned.slice(0, 360) || null;
+  return cleanModelReply(generated);
 }
 
 async function queryGrokModel(model: string, token: string, prompt: string): Promise<string | null> {
@@ -153,15 +206,39 @@ export async function POST(req: NextRequest) {
   const difficulty = body.difficulty ?? "medium";
   const forcedProvider = process.env.AI_PROVIDER as ModelProvider | undefined;
   const provider = forcedProvider ?? body.provider ?? "auto";
-
-  if (body.isOpening) {
-    return NextResponse.json({ reply: getOpeningQuestion(body.type) });
-  }
-
+  const ollamaConfig = getOllamaConfig();
   const systemPrompt = getInterviewSystemPrompt(body.type, difficulty, body.resumeText);
   const hfToken = process.env.HF_API_TOKEN ?? process.env.HUGGINGFACE_API_TOKEN;
   const grokToken = process.env.XAI_API_KEY;
   const groqToken = process.env.GROQ_API_KEY;
+
+  if (body.isOpening) {
+    if (ollamaConfig) {
+      try {
+        const openingPrompt = buildOpeningQuestionPrompt({
+          type: body.type,
+          difficulty,
+          resumeText: body.resumeText,
+        });
+        const reply = await queryOllamaModel(
+          ollamaConfig.baseUrl,
+          ollamaConfig.model,
+          systemPrompt,
+          openingPrompt
+        );
+        if (reply) {
+          return NextResponse.json({
+            reply,
+            meta: { mode: "ollama", model: ollamaConfig.model, stage: "intro" },
+          });
+        }
+      } catch {
+        // fall through to static opening
+      }
+    }
+    return NextResponse.json({ reply: getOpeningQuestion(body.type) });
+  }
+
   const turnPrompt = buildInterviewTurnPrompt({
     type: body.type,
     difficulty,
@@ -174,8 +251,20 @@ export async function POST(req: NextRequest) {
   const turn = Math.max(1, body.history.filter((h) => h.startsWith("candidate:")).length + 1);
   const stage = getRoundStage(turn);
   const fullPrompt = `${systemPrompt}\n\n${turnPrompt}`;
+  const ollamaTurnPrompt = buildInterviewTurnPrompt(
+    {
+      type: body.type,
+      difficulty,
+      history: body.history,
+      candidateMessage: body.message,
+      strictMode: body.strictMode,
+      resumeText: body.resumeText,
+      feedbackContext: body.feedbackContext,
+    },
+    { omitBaseSystem: true }
+  );
 
-  if (!hfToken && !grokToken && !groqToken) {
+  if (!ollamaConfig && !hfToken && !grokToken && !groqToken) {
     return NextResponse.json({
       reply:
         getSmartFallbackQuestion({
@@ -190,9 +279,26 @@ export async function POST(req: NextRequest) {
 
   try {
     const preferredOrder: ModelProvider[] =
-      provider === "auto" ? ["grok", "groq", "huggingface"] : [provider];
+      provider === "auto"
+        ? ["ollama", "grok", "groq", "huggingface"]
+        : [provider];
 
     for (const currentProvider of preferredOrder) {
+      if (currentProvider === "ollama" && ollamaConfig) {
+        const reply = await queryOllamaModel(
+          ollamaConfig.baseUrl,
+          ollamaConfig.model,
+          systemPrompt,
+          ollamaTurnPrompt
+        );
+        if (reply) {
+          return NextResponse.json({
+            reply,
+            meta: { mode: "ollama", model: ollamaConfig.model, stage },
+          });
+        }
+      }
+
       if (currentProvider === "grok" && grokToken) {
         const model = process.env.GROK_CHAT_MODEL ?? process.env.GROK_MODEL ?? "grok-2-latest";
         const reply = await queryGrokModel(model, grokToken, fullPrompt);

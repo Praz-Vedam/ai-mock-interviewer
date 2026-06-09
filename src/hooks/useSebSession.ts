@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { generateConfigKeyHash, getSEBKeys, isSEBAvailable } from "@certible/seb-node/web";
+import { getSebRequestHeaders, refreshSebKeys } from "@/lib/seb/client-headers";
 
 function withoutUrlFragment(url: string): string {
   try {
@@ -33,9 +34,12 @@ export function useSebSession(interviewType: InterviewType): SebSessionState {
   const refresh = useCallback(async () => {
     setLoading(true);
     try {
+      await refreshSebKeys();
+      const sebHeaders = await getSebRequestHeaders();
       const pageUrl = encodeURIComponent(withoutUrlFragment(window.location.href));
       const res = await fetch(`/api/seb/status?type=${interviewType}&pageUrl=${pageUrl}`, {
         cache: "no-store",
+        headers: sebHeaders,
       });
       const serverStatus = (await res.json()) as SebStatusResponse;
 

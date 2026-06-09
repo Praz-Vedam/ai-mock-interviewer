@@ -6,6 +6,7 @@ import { cn } from "@/lib/utils";
 
 const providers: { id: ModelProvider; label: string }[] = [
   { id: "auto", label: "Auto" },
+  { id: "ollama", label: "Ollama" },
   { id: "grok", label: "Grok" },
   { id: "groq", label: "Groq" },
   { id: "huggingface", label: "HF" },

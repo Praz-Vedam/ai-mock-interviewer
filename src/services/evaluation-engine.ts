@@ -20,13 +20,16 @@ const technicalKeywords: Record<InterviewType, string[]> = {
   "system-design": ["scale", "cache", "database", "replica", "shard", "latency", "throughput", "availability"],
   resume: ["project", "built", "shipped", "team", "technology", "impact", "metric"],
   vsat: [
-    "approach",
-    "assumption",
+    "step",
+    "formula",
+    "equation",
+    "therefore",
+    "probability",
+    "prove",
+    "pattern",
     "project",
-    "leadership",
     "vedam",
     "percentile",
-    "strength",
     "because",
   ],
 };
@@ -98,11 +101,15 @@ export function evaluateTurnRubric(input: {
   const hasEvidence = /\b(\d+|%|impact|result|increased|reduced|measured)\b/i.test(text);
   const hasStructure = /\b(first|then|finally|because|therefore|trade-?off)\b/i.test(lower);
   const hasTechnicalDepth =
-    type === "hr" || type === "vsat"
+    type === "hr"
       ? /\b(stakeholder|ownership|outcome|conflict|alignment)\b/i.test(lower)
-      : /\b(complexity|latency|throughput|scale|cache|database|edge case|optimization)\b/i.test(
-          lower
-        );
+      : type === "vsat"
+        ? /\b(step|formula|equation|prove|therefore|probability|derivative|matrix|sequence|pattern|substitut)\b/i.test(
+            lower
+          )
+        : /\b(complexity|latency|throughput|scale|cache|database|edge case|optimization)\b/i.test(
+            lower
+          );
 
   const strengths: string[] = [];
   const gaps: string[] = [];

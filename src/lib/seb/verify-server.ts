@@ -16,7 +16,10 @@ function headerValue(value: string | null): string | null {
 }
 
 export function getConfigKeyHashFromRequest(req: NextRequest): string | null {
-  return headerValue(req.headers.get("x-safeexambrowser-configkeyhash"));
+  return (
+    headerValue(req.headers.get("x-safeexambrowser-configkeyhash")) ??
+    headerValue(req.headers.get("x-seb-configkeyhash"))
+  );
 }
 
 export function resolveRequestUrl(req: NextRequest): string {
@@ -30,6 +33,15 @@ export function resolveRequestUrl(req: NextRequest): string {
 
 /** SEB hashes the page URL; API routes must verify using the interview page referer. */
 export function resolveSebConfigKeyUrl(req: NextRequest): string {
+  const clientPageUrl = headerValue(req.headers.get("x-seb-page-url"));
+  if (clientPageUrl) {
+    try {
+      return removeURLFragment(clientPageUrl);
+    } catch {
+      /* fall through */
+    }
+  }
+
   const pageUrl = req.nextUrl.searchParams.get("pageUrl");
   if (pageUrl) {
     try {

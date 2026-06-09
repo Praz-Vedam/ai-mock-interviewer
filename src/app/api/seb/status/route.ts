@@ -26,7 +26,8 @@ export async function GET(req: NextRequest) {
     configValid: verification.configValid,
     allowed: required ? verification.valid : true,
     interviewType: verification.interviewType,
-    sebVersion: req.headers.get("x-safeexambrowser-version"),
+    sebVersion:
+      req.headers.get("x-safeexambrowser-version") ?? req.headers.get("x-seb-version"),
   };
 
   return NextResponse.json(body);

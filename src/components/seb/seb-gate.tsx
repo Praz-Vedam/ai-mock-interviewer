@@ -66,13 +66,18 @@ export function SebGate({ interviewType, children }: SebGateProps) {
               rel="noopener noreferrer"
               className="text-cyan-300 underline-offset-2 hover:underline"
             >
-              Safe Exam Browser
+              Safe Exam Browser 3.4+ for macOS
             </a>
           </li>
-          <li>Download the interview config file for this round</li>
+          <li>Download a fresh interview config file for this round</li>
           <li>Open the .seb file (double-click or drag into SEB)</li>
           <li>Return here inside SEB to start the interview</li>
         </ul>
+
+        <p className="text-xs text-zinc-500">
+          On Mac, if you see a &quot;classic WebView&quot; warning, delete any old .seb configs and
+          download a new one — this app now uses the modern WKWebView engine required by macOS.
+        </p>
 
         <div className="rounded-lg border border-white/10 bg-white/5 p-4 text-xs text-zinc-400">
           <p>

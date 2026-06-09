@@ -16,7 +16,11 @@ export function buildInterviewSebConfig(startURL: string): SEBConfig {
     startURL,
     allowQuit: process.env.SEB_ALLOW_QUIT === "true",
     browserViewMode: 1,
-    sendBrowserExamKey: true,
+    // Use WKWebView on macOS/iOS — classic WebView is deprecated and shows a blocking warning.
+    browserWindowWebView: 3,
+    // Config key is validated via the SEB JavaScript API (see client-headers.ts).
+    sendBrowserExamKey: false,
+    URLFilterEnableContentFilter: false,
     enableBrowserWindowToolbar: false,
     allowSpellCheck: false,
     allowDictionaryLookup: false,
