@@ -33,7 +33,7 @@ export function validateVSATQuestionStructure(difficulty: DifficultyLevel) {
   // Validate structure
   const expected = [
     { number: 1, category: "introduction", vision: false },
-    { number: 2, category: "project", vision: false },
+    { number: 2, category: "introduction", vision: false },
     { number: 3, category: "mathematics", vision: true },
     { number: 4, category: "mathematics", vision: true },
     { number: 5, category: "aptitude", vision: true },
@@ -76,20 +76,20 @@ export function validateVSATQuestionStructure(difficulty: DifficultyLevel) {
  */
 export function validateStateMachineTransitions() {
   const validStates = [
-    "intro",
-    "question",
-    "followup",
-    "waiting_for_verification",
-    "verifying_image",
-    "evaluated",
-    "report",
-    "ended",
+    VSATInterviewStage.INTRO,
+    VSATInterviewStage.QUESTION,
+    VSATInterviewStage.FOLLOWUP,
+    VSATInterviewStage.WAITING_FOR_IMAGE,
+    VSATInterviewStage.VISION_EVALUATION,
+    VSATInterviewStage.QUESTION_EVALUATION,
+    VSATInterviewStage.NEXT_QUESTION,
+    VSATInterviewStage.INTERVIEW_COMPLETE,
   ];
 
   return {
     validStates,
     isValid: true,
-    description: "State machine has 8 valid states with no illegal transitions defined",
+    description: "State machine has 8 explicit valid states with no implicit stages",
   };
 }
 

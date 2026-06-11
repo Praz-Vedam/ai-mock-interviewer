@@ -1,19 +1,195 @@
-async function callOllamaVision(
-  baseUrl: string,
-  imageBase64: string,
-  prompt: string
-): Promise<string | null> {
-  const temperature = Number(process.env.AI_TEMPERATURE ?? "0.2");
-  const maxTokens = Number(process.env.AI_MAX_NEW_TOKENS ?? "200");
+export const OLLAMA_VISION_MODEL = "qwen2.5vl:3b";
+export const OLLAMA_BASE_URL =
+  (process.env.OLLAMA_BASE_URL || "http://localhost:11434").replace(/\/$/, "");
+
+export type VisionFailureReason =
+  | "Ollama not running"
+  | "Model missing"
+  | "Invalid image"
+  | "Parse failure"
+  | "Timeout"
+  | "Ollama request failed";
+
+export interface VisionEvaluationResult {
+  answerScore: number;
+  imageScore: number;
+  reasoningScore: number;
+  totalScore: number;
+  feedback: string;
+  observed: string[];
+  missing: string[];
+  rawResponse: string;
+}
+
+export class VisionEvaluationError extends Error {
+  reason: VisionFailureReason;
+  status: number;
+
+  constructor(reason: VisionFailureReason, message: string = reason, status = 503) {
+    super(message);
+    this.name = "VisionEvaluationError";
+    this.reason = reason;
+    this.status = status;
+  }
+}
+
+function timeoutSignal(ms: number): AbortSignal {
+  const controller = new AbortController();
+  setTimeout(() => controller.abort(), ms);
+  return controller.signal;
+}
+
+function normalizeModelName(model: string): string {
+  return model.trim().toLowerCase();
+}
+
+async function getInstalledModels(baseUrl: string): Promise<string[]> {
+  try {
+    const response = await fetch(`${baseUrl}/api/tags`, {
+      method: "GET",
+      signal: timeoutSignal(8000),
+    });
+    if (!response.ok) {
+      throw new VisionEvaluationError("Ollama not running");
+    }
+
+    const data = (await response.json()) as { models?: Array<{ name?: string; model?: string }> };
+    return data.models?.map((model) => model.name || model.model || "").filter(Boolean) ?? [];
+  } catch (error) {
+    if (error instanceof VisionEvaluationError) throw error;
+    if (error instanceof Error && error.name === "AbortError") {
+      throw new VisionEvaluationError("Timeout", "Ollama health check timed out.", 504);
+    }
+    throw new VisionEvaluationError("Ollama not running", "Ollama is not running at the configured URL.");
+  }
+}
+
+export async function getOllamaVisionHealth(): Promise<{
+  ollamaRunning: boolean;
+  modelFound: boolean;
+  model: typeof OLLAMA_VISION_MODEL;
+  ollamaUrl: string;
+  models: string[];
+}> {
+  try {
+    const models = await getInstalledModels(OLLAMA_BASE_URL);
+    return {
+      ollamaRunning: true,
+      modelFound: models.some((model) => normalizeModelName(model) === OLLAMA_VISION_MODEL),
+      model: OLLAMA_VISION_MODEL,
+      ollamaUrl: OLLAMA_BASE_URL,
+      models,
+    };
+  } catch {
+    return {
+      ollamaRunning: false,
+      modelFound: false,
+      model: OLLAMA_VISION_MODEL,
+      ollamaUrl: OLLAMA_BASE_URL,
+      models: [],
+    };
+  }
+}
+
+function extractBase64FromDataUrl(imageDataUrl: string): string {
+  const cleanImage = imageDataUrl.replace(/^data:image\/\w+;base64,/, "");
+  if (!cleanImage || cleanImage === imageDataUrl || cleanImage.length < 64) {
+    throw new VisionEvaluationError("Invalid image", "Invalid image. Capture or upload a valid PNG/JPEG image.", 400);
+  }
+  return cleanImage;
+}
+
+function clampInt(value: unknown, min: number, max: number): number {
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed)) return min;
+  return Math.max(min, Math.min(max, Math.round(parsed)));
+}
+
+function stripMarkdownJson(raw: string): string {
+  const fenced = raw.match(/```(?:json)?\s*([\s\S]*?)```/i)?.[1];
+  const candidate = fenced ?? raw;
+  return candidate.match(/\{[\s\S]*\}/)?.[0] ?? candidate.trim();
+}
+
+function parseList(value: unknown): string[] {
+  if (Array.isArray(value)) {
+    return value.map((item) => String(item).trim()).filter(Boolean).slice(0, 6);
+  }
+  if (typeof value === "string") {
+    return value
+      .split(/[,;\n]/)
+      .map((item) => item.trim())
+      .filter(Boolean)
+      .slice(0, 6);
+  }
+  return [];
+}
+
+function parseVisionResponse(raw: string): VisionEvaluationResult {
+  const jsonText = stripMarkdownJson(raw);
 
   try {
-    const response = await fetch(`${baseUrl}/api/generate`, {
+    const parsed = JSON.parse(jsonText) as {
+      answerScore?: number;
+      imageScore?: number;
+      reasoningScore?: number;
+      totalScore?: number;
+      feedback?: string;
+      observedItems?: unknown;
+      missingItems?: unknown;
+      observed?: unknown;
+      missing?: unknown;
+    };
+    const answerScore = clampInt(parsed.answerScore, 0, 2);
+    const imageScore = clampInt(parsed.imageScore ?? parsed.reasoningScore, 0, 1);
+
+    return {
+      answerScore,
+      imageScore,
+      reasoningScore: imageScore,
+      totalScore: clampInt(parsed.totalScore ?? answerScore + imageScore, 0, 3),
+      feedback: parsed.feedback || "Vision verification completed.",
+      observed: parseList(parsed.observedItems ?? parsed.observed),
+      missing: parseList(parsed.missingItems ?? parsed.missing),
+      rawResponse: raw,
+    };
+  } catch {
+    throw new VisionEvaluationError(
+      "Parse failure",
+      "Parse failure: qwen2.5vl did not return valid JSON.",
+      502
+    );
+  }
+}
+
+async function assertOllamaVisionReady() {
+  const models = await getInstalledModels(OLLAMA_BASE_URL);
+  const modelFound = models.some((model) => normalizeModelName(model) === OLLAMA_VISION_MODEL);
+  if (!modelFound) {
+    throw new VisionEvaluationError(
+      "Model missing",
+      `Model missing: ${OLLAMA_VISION_MODEL}. Run: ollama pull ${OLLAMA_VISION_MODEL}`,
+      503
+    );
+  }
+}
+
+async function callOllamaVision(imageBase64: string, prompt: string): Promise<string> {
+  const temperature = Number(process.env.AI_TEMPERATURE ?? "0.2");
+  const maxTokens = Number(process.env.AI_MAX_NEW_TOKENS ?? "260");
+
+  console.log("VISION REQUEST");
+  console.log("IMAGE SIZE", imageBase64?.length);
+  console.log("MODEL", OLLAMA_VISION_MODEL);
+  console.log("OLLAMA URL", OLLAMA_BASE_URL);
+
+  try {
+    const response = await fetch(`${OLLAMA_BASE_URL}/api/generate`, {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
+      headers: { "Content-Type": "application/json" },
+      signal: timeoutSignal(60000),
       body: JSON.stringify({
-        model: "qwen2.5vl:3b",
+        model: OLLAMA_VISION_MODEL,
         prompt,
         images: [imageBase64],
         stream: false,
@@ -24,55 +200,87 @@ async function callOllamaVision(
       }),
     });
 
-    if (!response.ok) return null;
+    const raw = await response.text();
+    console.log("OLLAMA RESPONSE", raw);
 
-    const data = (await response.json()) as {
-      response?: string;
-      error?: string;
-    };
+    if (!response.ok) {
+      throw new VisionEvaluationError(
+        "Ollama request failed",
+        `Ollama request failed: ${raw || response.statusText}`,
+        response.status
+      );
+    }
 
-    if (data.error) return null;
-    return data.response ?? null;
-  } catch {
-    return null;
+    const data = JSON.parse(raw) as { response?: string; error?: string };
+    if (data.error) {
+      throw new VisionEvaluationError("Ollama request failed", data.error);
+    }
+    if (!data.response) {
+      throw new VisionEvaluationError("Parse failure", "Parse failure: empty Ollama response.", 502);
+    }
+
+    return data.response;
+  } catch (error) {
+    if (error instanceof VisionEvaluationError) throw error;
+    if (error instanceof Error && error.name === "AbortError") {
+      throw new VisionEvaluationError("Timeout", "Timeout: Ollama vision request exceeded 60 seconds.", 504);
+    }
+    throw new VisionEvaluationError(
+      "Ollama request failed",
+      error instanceof Error ? error.message : "Ollama request failed."
+    );
   }
 }
 
-function extractBase64FromDataUrl(dataUrl: string): string {
-  const match = dataUrl.match(/^data:image\/[a-zA-Z0-9.+-]+;base64,(.+)$/);
-  return match ? match[1] : "";
+function buildPrompt(input: {
+  mode: "handwritten" | "whiteboard";
+  questionText: string;
+  candidateAnswer: string;
+  followUpText?: string;
+}): string {
+  const rubric =
+    input.mode === "whiteboard"
+      ? [
+          "Evaluate visible architecture work only.",
+          "Answer Score: 0 wrong/missing, 1 partially correct, 2 correct design answer.",
+          "Image Score: 0 no/wrong visible design, 1 correct visible design work.",
+        ]
+      : [
+          "Evaluate visible handwritten mathematics or aptitude rough work only.",
+          "Answer Score: 0 wrong, 1 partially correct, 2 correct verbal answer.",
+          "Image Score: 0 no working or wrong working, 1 correct visible working.",
+        ];
+
+  return [
+    "You are a strict VSAT vision verifier.",
+    "Inspect the image and compare it with the question, candidate answer, and follow-up answer.",
+    "Ignore text that is typed in the UI. Score the visible image work independently.",
+    ...rubric,
+    "Final totalScore must equal answerScore + imageScore, from 0 to 3.",
+    "",
+    `Question: ${input.questionText}`,
+    `Candidate answer: ${input.candidateAnswer}`,
+    input.followUpText ? `Follow-up answer/context: ${input.followUpText}` : "",
+    "",
+    "Return only JSON. No markdown unless unavoidable.",
+    '{ "answerScore": 0, "imageScore": 0, "totalScore": 0, "observedItems": [], "missingItems": [], "feedback": "" }',
+  ]
+    .filter(Boolean)
+    .join("\n");
 }
 
-function parseVisionResponse(raw: string): {
-  answerScore: number;
-  reasoningScore: number;
-  feedback: string;
-  observed: string[];
-  missing: string[];
-} {
-  const answerScoreMatch = raw.match(/answer[_\s]*score[:\s]*(\d)/i);
-  const reasoningScoreMatch = raw.match(/reasoning[_\s]*score[:\s]*(\d)/i);
-
-  const answerScore = answerScoreMatch ? Math.min(2, Number(answerScoreMatch[1])) : 1;
-  const reasoningScore = reasoningScoreMatch ? Math.min(1, Number(reasoningScoreMatch[1])) : 0;
-
-  const observedMatch = raw.match(/observed[:\s]*([^\n]+)/i);
-  const missingMatch = raw.match(/missing[:\s]*([^\n]+)/i);
-
-  const parseList = (text: string): string[] =>
-    text
-      .split(/[,;]/)
-      .map((s) => s.trim())
-      .filter(Boolean)
-      .slice(0, 5);
-
-  return {
-    answerScore,
-    reasoningScore,
-    feedback: raw.slice(0, 300),
-    observed: observedMatch ? parseList(observedMatch[1]) : [],
-    missing: missingMatch ? parseList(missingMatch[1]) : [],
-  };
+async function evaluateWithOllama(input: {
+  imageDataUrl: string;
+  questionText: string;
+  candidateAnswer: string;
+  followUpText?: string;
+  mode: "handwritten" | "whiteboard";
+}): Promise<VisionEvaluationResult> {
+  await assertOllamaVisionReady();
+  const imageBase64 = extractBase64FromDataUrl(input.imageDataUrl);
+  const prompt = buildPrompt(input);
+  const raw = await callOllamaVision(imageBase64, prompt);
+  return parseVisionResponse(raw);
 }
 
 export async function evaluateHandwritingWithOllama(
@@ -80,51 +288,14 @@ export async function evaluateHandwritingWithOllama(
   questionText: string,
   candidateAnswer: string,
   followUpText?: string
-): Promise<{
-  answerScore: number;
-  reasoningScore: number;
-  totalScore: number;
-  feedback: string;
-  observed: string[];
-  missing: string[];
-} | null> {
-  const baseUrl = process.env.OLLAMA_BASE_URL;
-  if (!baseUrl) return null;
-
-  const base64 = extractBase64FromDataUrl(imageDataUrl);
-  if (!base64) return null;
-
-  const prompt = [
-    "You are verifying handwritten mathematical or logical solution work.",
-    "Carefully examine the image and evaluate the visible reasoning, calculations, and steps.",
-    "Ignore typed answers — focus only on what is handwritten.",
-    "",
-    "Scoring:",
-    "- Answer Score (0-2): 2 = correct solution, 1 = partial/method visible, 0 = no/wrong solution",
-    "- Reasoning Score (0-1): 1 = clear steps shown, 0 = unclear/missing steps",
-    "",
-    `Question: ${questionText}`,
-    `Candidate typed answer: ${candidateAnswer}`,
-    followUpText ? `Follow-up context: ${followUpText}` : "",
-    "",
-    "Return format:",
-    "Observed: [visible work elements]",
-    "Missing: [missing reasoning steps]",
-    "Answer Score: [0-2]",
-    "Reasoning Score: [0-1]",
-    "Feedback: [brief assessment]",
-  ]
-    .filter(Boolean)
-    .join("\n");
-
-  const response = await callOllamaVision(baseUrl, base64, prompt);
-  if (!response) return null;
-
-  const parsed = parseVisionResponse(response);
-  return {
-    ...parsed,
-    totalScore: parsed.answerScore + parsed.reasoningScore,
-  };
+): Promise<VisionEvaluationResult> {
+  return evaluateWithOllama({
+    imageDataUrl,
+    questionText,
+    candidateAnswer,
+    followUpText,
+    mode: "handwritten",
+  });
 }
 
 export async function evaluateWhiteboardWithOllama(
@@ -132,51 +303,12 @@ export async function evaluateWhiteboardWithOllama(
   questionText: string,
   candidateAnswer: string,
   followUpText?: string
-): Promise<{
-  answerScore: number;
-  reasoningScore: number;
-  totalScore: number;
-  feedback: string;
-  observed: string[];
-  missing: string[];
-} | null> {
-  const baseUrl = process.env.OLLAMA_BASE_URL;
-  if (!baseUrl) return null;
-
-  const base64 = extractBase64FromDataUrl(imageDataUrl);
-  if (!base64) return null;
-
-  const prompt = [
-    "You are verifying a system design whiteboard sketch.",
-    "Carefully examine the image for architecture components and design decisions.",
-    "Ignore typed answers — focus only on visible whiteboard content.",
-    "",
-    "Scoring:",
-    "- Answer Score (0-2): 2 = complete design, 1 = partial components, 0 = missing/invalid",
-    "- Reasoning Score (0-1): 1 = clear trade-offs/reasoning visible, 0 = unclear",
-    "",
-    `Question: ${questionText}`,
-    `Candidate typed answer: ${candidateAnswer}`,
-    followUpText ? `Follow-up context: ${followUpText}` : "",
-    "",
-    "Look for: load balancer, API layer, database, cache, scalability features",
-    "",
-    "Return format:",
-    "Observed: [architecture elements visible]",
-    "Missing: [missing components]",
-    "Answer Score: [0-2]",
-    "Reasoning Score: [0-1]",
-    "Feedback: [brief assessment]",
-  ]
-    .filter(Boolean)
-    .join("\n");
-
-  const response = await callOllamaVision(baseUrl, base64, prompt);
-  if (!response) return null;
-
-  const parsed = parseVisionResponse(response);
-  return {
-    ...parsed,
-    totalScore: parsed.answerScore + parsed.reasoningScore,
-  };
+): Promise<VisionEvaluationResult> {
+  return evaluateWithOllama({
+    imageDataUrl,
+    questionText,
+    candidateAnswer,
+    followUpText,
+    mode: "whiteboard",
+  });
 }

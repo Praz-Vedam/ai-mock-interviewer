@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useMemo } from "react";
+import { useCallback, useEffect, useMemo } from "react";
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import { AIAvatar } from "@/components/ai-avatar";
 import { TranscriptPanel } from "@/components/transcript-panel";
 import { ConfidenceMeter } from "@/components/confidence-meter";
@@ -21,7 +21,7 @@ import { StrictModeToggle } from "@/components/interview/strict-mode-toggle";
 import { TurnRubricCard } from "@/components/interview/turn-rubric-card";
 import { Card } from "@/components/ui/card";
 import { useInterviewStore } from "@/store/interview-store";
-import { InterviewType, VerificationMode } from "@/types/interview";
+import { InterviewType, VerificationMode, VSATInterviewStage } from "@/types/interview";
 import { useSpeechInterview } from "@/hooks/useSpeechInterview";
 import { interviewTypeMeta } from "@/lib/mock-data";
 import { formatDuration } from "@/lib/utils";
@@ -30,13 +30,22 @@ import { EvidenceVerificationPanel } from "@/components/evidence-verification-pa
 import { CameraVerificationPanel } from "@/components/camera-verification-panel";
 import { logVSATValidation } from "@/lib/vsat-validation";
 import { runVSATFlowValidation } from "@/lib/vsat-flow-validation";
-import { shouldTriggerVision } from "@/lib/vsat-admission-interview";
+import { requiresVisionVerification } from "@/lib/vsat-questions";
 
 const validTypes: InterviewType[] = ["hr", "dsa", "system-design", "resume", "vsat"];
 
 export default function InterviewPage() {
   const params = useParams<{ type: string }>();
-  const { start, stop, finishSpeaking, isRecording, isSupported } = useSpeechInterview();
+  const router = useRouter();
+  const {
+    start,
+    stop,
+    finishSpeaking,
+    startVisionEvaluation,
+    completeVisionVerification,
+    isRecording,
+    isSupported,
+  } = useSpeechInterview();
 
   const {
     setInterviewType,
@@ -58,13 +67,10 @@ export default function InterviewPage() {
     lastTurnRubric,
     showCameraVerification,
     cameraVerificationMode,
-    hideCameraPanel,
     currentQuestionNumber,
     isFollowUpStage,
     vsatStage,
     questionsCompleted,
-    setVsatStage,
-    setVerificationPending,
     difficulty,
   } = useInterviewStore();
 
@@ -84,13 +90,27 @@ export default function InterviewPage() {
   );
   const latestFollowUp = interviewerUtterances.at(-1)?.text ?? "";
   const latestQuestion = interviewerUtterances.at(-2)?.text ?? latestFollowUp;
+  const vsatPanelQuestion =
+    vsatStage === VSATInterviewStage.WAITING_FOR_IMAGE ||
+    vsatStage === VSATInterviewStage.VISION_EVALUATION
+      ? interviewerUtterances.at(-3)?.text ?? latestQuestion
+      : latestQuestion;
+  const vsatPanelFollowUp =
+    vsatStage === VSATInterviewStage.WAITING_FOR_IMAGE ||
+    vsatStage === VSATInterviewStage.VISION_EVALUATION
+      ? interviewerUtterances.at(-2)?.text ?? latestFollowUp
+      : latestFollowUp;
   const evidenceMode: VerificationMode = interviewType === "system-design" ? "whiteboard" : "handwritten";
-  const showEvidencePanel = ["dsa", "system-design", "vsat"].includes(interviewType);
+  const showEvidencePanel = ["dsa", "system-design"].includes(interviewType);
 
-  const shouldShowCameraForVsat = () => {
+  const shouldShowCameraForVsat = useCallback(() => {
     if (interviewType !== "vsat" || !currentQuestionNumber) return false;
-    return vsatStage === "waiting_for_verification" || vsatStage === "verifying_image";
-  };
+    return (
+      requiresVisionVerification(currentQuestionNumber) &&
+      (vsatStage === VSATInterviewStage.WAITING_FOR_IMAGE ||
+        vsatStage === VSATInterviewStage.VISION_EVALUATION)
+    );
+  }, [currentQuestionNumber, interviewType, vsatStage]);
 
   useEffect(() => {
     if (validTypes.includes(type)) {
@@ -104,16 +124,28 @@ export default function InterviewPage() {
   }, [type, setInterviewType, difficulty]);
 
   useEffect(() => {
-    if (shouldShowCameraForVsat() && !isRecording && !showCameraVerification) {
+    if (shouldShowCameraForVsat() && !showCameraVerification) {
       const displayModal = setTimeout(() => {
         const store = useInterviewStore.getState();
-        if (!store.showCameraVerification) {
+        if (
+          !store.showCameraVerification &&
+          store.vsatStage !== VSATInterviewStage.INTERVIEW_COMPLETE
+        ) {
           store.showCameraPanel("handwritten");
         }
-      }, 1500);
+      }, 300);
       return () => clearTimeout(displayModal);
     }
-  }, [currentQuestionNumber, isFollowUpStage, isRecording, interviewType]);
+  }, [
+    currentQuestionNumber,
+    isFollowUpStage,
+    isRecording,
+    interviewType,
+    shouldShowCameraForVsat,
+    showCameraVerification,
+    vsatStage,
+  ]);
+  const showVsatCameraPanel = shouldShowCameraForVsat();
 
   useEffect(() => {
     if (!isRecording) return;
@@ -191,30 +223,30 @@ export default function InterviewPage() {
               followUpText={latestFollowUp}
             />
           ) : null}
-          {interviewType === "vsat" && cameraVerificationMode ? (
+          {interviewType === "vsat" && showVsatCameraPanel ? (
             <CameraVerificationPanel
-              visible={showCameraVerification && (vsatStage === "waiting_for_verification" || vsatStage === "verifying_image")}
-              mode={cameraVerificationMode}
+              visible={showVsatCameraPanel}
+              mode={cameraVerificationMode ?? "handwritten"}
               interviewType={interviewType}
-              questionText={latestQuestion}
+              questionText={vsatPanelQuestion}
               answerText={latestCandidateAnswer}
-              followUpText={latestFollowUp}
-              onVerificationComplete={() => {
-                setVsatStage("evaluated");
-                setVerificationPending(false);
-              }}
-              onCancel={hideCameraPanel}
+              followUpText={vsatPanelFollowUp}
+              onImageReady={startVisionEvaluation}
+              onVerificationComplete={completeVisionVerification}
             />
           ) : null}
           <CodeEditorPanel visible={interviewType === "dsa"} />
           <InterviewControls
             isRecording={isRecording}
-            isProcessing={isProcessing || (interviewType === "vsat" && showCameraVerification)}
+            isProcessing={isProcessing}
             isAiSpeaking={isAiSpeaking}
             hasAnswer={Boolean(interimText.trim())}
             isSupported={isSupported}
             onStart={start}
-            onStop={stop}
+            onStop={() => {
+              stop();
+              router.push("/dashboard");
+            }}
             onFinishSpeaking={finishSpeaking}
           />
         </section>

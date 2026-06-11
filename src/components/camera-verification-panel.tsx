@@ -15,6 +15,7 @@ interface CameraVerificationPanelProps {
   questionText: string;
   answerText: string;
   followUpText?: string;
+  onImageReady?: () => void;
   onVerificationComplete?: (result: VerificationResult) => void;
   onCancel?: () => void;
 }
@@ -35,6 +36,7 @@ export function CameraVerificationPanel({
   questionText,
   answerText,
   followUpText,
+  onImageReady,
   onVerificationComplete,
   onCancel,
 }: CameraVerificationPanelProps) {
@@ -90,7 +92,7 @@ export function CameraVerificationPanel({
     };
   }, [visible]);
 
-  if (!visible || !cameraReady) {
+  if (!visible) {
     return null;
   }
 
@@ -116,6 +118,7 @@ export function CameraVerificationPanel({
     ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
     const dataUrl = canvas.toDataURL("image/png");
     setCaptureDataUrl(dataUrl);
+    onImageReady?.();
     setError("");
     setIsCapturing(false);
   };
@@ -126,6 +129,7 @@ export function CameraVerificationPanel({
     try {
       const dataUrl = await fileToDataUrl(file);
       setCaptureDataUrl(dataUrl);
+      onImageReady?.();
       setError("");
     } catch {
       setError("Failed to read image file");
@@ -156,8 +160,8 @@ export function CameraVerificationPanel({
       });
 
       if (!response.ok) {
-        const errData = await response.json();
-        throw new Error(errData.error || "Verification failed");
+        const errData = (await response.json()) as { error?: string; reason?: string };
+        throw new Error(errData.reason || errData.error || "Verification failed");
       }
 
       const data = (await response.json()) as { verification: VerificationResult };
@@ -181,7 +185,7 @@ export function CameraVerificationPanel({
   const evidenceSummary = verification
     ? [
         `Answer score: ${verification.answerScore}/2`,
-        `Reasoning score: ${verification.reasoningScore}/1`,
+        `Image score: ${verification.imageScore ?? verification.reasoningScore}/1`,
         `Total: ${verification.totalScore}/3`,
       ]
     : [];
@@ -205,11 +209,22 @@ export function CameraVerificationPanel({
         <div className="grid gap-4 lg:grid-cols-[1.3fr_0.9fr]">
           <div className="space-y-3">
             <div className="overflow-hidden rounded-2xl border border-white/10 bg-black/30">
-              <video ref={videoRef} autoPlay muted playsInline className="h-56 w-full object-cover" />
+              <video
+                ref={videoRef}
+                autoPlay
+                muted
+                playsInline
+                className={cameraReady ? "h-56 w-full object-cover" : "hidden"}
+              />
+              {!cameraReady ? (
+                <div className="flex h-56 w-full items-center justify-center text-sm text-zinc-400">
+                  Starting camera...
+                </div>
+              ) : null}
             </div>
             <canvas ref={canvasRef} className="hidden" />
             <div className="flex flex-wrap gap-2">
-              <Button type="button" onClick={captureFrame} disabled={isCapturing}>
+              <Button type="button" onClick={captureFrame} disabled={isCapturing || !cameraReady}>
                 <Camera className="mr-2 h-4 w-4" />
                 {isCapturing ? "Capturing..." : "Capture image"}
               </Button>

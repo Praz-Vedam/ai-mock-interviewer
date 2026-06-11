@@ -1,8 +1,8 @@
-import { DifficultyLevel } from "@/types/interview";
+import { DifficultyLevel, VSATQuestionCategory } from "@/types/interview";
 
 export interface VSATQuestionTemplate {
   questionNumber: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
-  category: "introduction" | "project" | "mathematics" | "aptitude" | "logical-reasoning" | "general-knowledge";
+  category: VSATQuestionCategory;
   questionPrompt: string;
   requiresVision: boolean;
   expectedKeywords: string[];
@@ -13,16 +13,16 @@ const VSAT_QUESTIONS: Record<DifficultyLevel, VSATQuestionTemplate[]> = {
     {
       questionNumber: 1,
       category: "introduction",
-      questionPrompt: "Tell us about yourself, your academic journey so far, and what motivated you to pursue Computer Science.",
+      questionPrompt: "Introduce yourself and discuss how your academic interests have evolved.",
       requiresVision: false,
-      expectedKeywords: ["background", "school", "college", "motivated", "computer", "science"],
+      expectedKeywords: ["introduce", "academic", "interests", "evolved", "background"],
     },
     {
       questionNumber: 2,
-      category: "project",
-      questionPrompt: "Describe a project, achievement, or learning experience that had the biggest impact on your growth as a student. What challenges did you face and what did you learn from it?",
+      category: "introduction",
+      questionPrompt: "What subjects have you excelled in, and why?",
       requiresVision: false,
-      expectedKeywords: ["project", "challenge", "learned", "impact", "growth", "solved"],
+      expectedKeywords: ["subjects", "excelled", "why", "strength", "interest"],
     },
     {
       questionNumber: 3,
@@ -71,16 +71,16 @@ const VSAT_QUESTIONS: Record<DifficultyLevel, VSATQuestionTemplate[]> = {
     {
       questionNumber: 1,
       category: "introduction",
-      questionPrompt: "Introduce yourself and discuss how your academic interests have evolved. What subjects have you excelled in and why?",
+      questionPrompt: "Introduce yourself and discuss how your academic interests have evolved.",
       requiresVision: false,
-      expectedKeywords: ["background", "interests", "evolved", "subjects", "excelled", "computer"],
+      expectedKeywords: ["introduce", "academic", "interests", "evolved", "background"],
     },
     {
       questionNumber: 2,
-      category: "project",
-      questionPrompt: "Describe a significant project or learning experience that shaped your understanding of Computer Science. What technical challenges did you overcome?",
+      category: "introduction",
+      questionPrompt: "What subjects have you excelled in, and why?",
       requiresVision: false,
-      expectedKeywords: ["project", "technical", "challenge", "overcome", "learned", "impact"],
+      expectedKeywords: ["subjects", "excelled", "why", "strength", "interest"],
     },
     {
       questionNumber: 3,
@@ -129,16 +129,16 @@ const VSAT_QUESTIONS: Record<DifficultyLevel, VSATQuestionTemplate[]> = {
     {
       questionNumber: 1,
       category: "introduction",
-      questionPrompt: "Integrate your academic achievements, extracurricular activities, and technical interests. How do they shape your vision for the future?",
+      questionPrompt: "Introduce yourself and discuss how your academic interests have evolved.",
       requiresVision: false,
-      expectedKeywords: ["integrate", "achievement", "technical", "vision", "future", "perspective"],
+      expectedKeywords: ["introduce", "academic", "interests", "evolved", "background"],
     },
     {
       questionNumber: 2,
-      category: "project",
-      questionPrompt: "Describe a complex project that demonstrates your problem-solving ability. How did you approach the technical challenges and what innovative solutions did you implement?",
+      category: "introduction",
+      questionPrompt: "What subjects have you excelled in, and why?",
       requiresVision: false,
-      expectedKeywords: ["complex", "problem-solving", "technical", "innovative", "solution", "approach"],
+      expectedKeywords: ["subjects", "excelled", "why", "strength", "interest"],
     },
     {
       questionNumber: 3,
@@ -203,17 +203,7 @@ export function getFollowUpPrompt(
   questionNumber: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8,
   difficulty: DifficultyLevel
 ): string {
-  const followUps: Record<number, Record<DifficultyLevel, string>> = {
-    1: {
-      easy: "Tell me about a project or achievement you're proud of.",
-      medium: "What subjects have you excelled in, and why?",
-      hard: "What unique perspective do you bring to problem-solving?",
-    },
-    2: {
-      easy: "Can you explain the method you used?",
-      medium: "How did you determine the technical approach?",
-      hard: "How did you innovate in your solution?",
-    },
+  const followUps: Partial<Record<number, Record<DifficultyLevel, string>>> = {
     3: {
       easy: "How would you verify that your answer is correct?",
       medium: "How did you determine which trigonometric identity to use?",
@@ -234,19 +224,9 @@ export function getFollowUpPrompt(
       medium: "Explain your reasoning for the time reduction.",
       hard: "Set up and solve this as a system of equations.",
     },
-    7: {
-      easy: "What pattern did you identify?",
-      medium: "What pattern or mathematical sequence is this?",
-      hard: "Are there multiple valid arrangements? If yes, explain all possibilities.",
-    },
-    8: {
-      easy: "Why does this development interest you, and how could it impact your studies?",
-      medium: "What are the challenges and opportunities in applying such technology?",
-      hard: "What role do you see yourself playing in this evolving landscape?",
-    },
   };
 
-  return followUps[questionNumber]?.[difficulty] ?? "Can you elaborate on that?";
+  return followUps[questionNumber]?.[difficulty] ?? "";
 }
 
 export function getVisionTriggerPhrase(

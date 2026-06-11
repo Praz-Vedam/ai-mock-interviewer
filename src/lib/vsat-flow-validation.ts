@@ -47,7 +47,7 @@ export function testQuestionStructure(difficulty: DifficultyLevel): boolean {
   // Test 1b: Correct categories
   const expectedCategories = [
     "introduction",
-    "project",
+    "introduction",
     "mathematics",
     "mathematics",
     "aptitude",
@@ -121,7 +121,7 @@ export function testProgressBarCalculation(): {
 /**
  * Test 3: Camera Flow
  */
-export function testCameraFlow(difficulty: DifficultyLevel): {
+export function testCameraFlow(): {
   passed: boolean;
   cameraQuestions: number[];
   nonCameraQuestions: number[];
@@ -158,7 +158,7 @@ export function testCameraFlow(difficulty: DifficultyLevel): {
 
 /**
  * Test 4: Follow-up Rules
- * Ensures follow-ups are attached to parent question and don't count as separate questions
+ * Ensures follow-ups exist only for math/aptitude and don't count as separate questions.
  */
 export function testFollowUpRules(difficulty: DifficultyLevel): {
   passed: boolean;
@@ -173,15 +173,19 @@ export function testFollowUpRules(difficulty: DifficultyLevel): {
 
     followUps.push({ questionNumber: num, followUp });
 
-    // Verify follow-up exists and is non-empty
-    if (!followUp || followUp.trim().length === 0) {
-      console.warn(`✗ Q${num} has no follow-up`);
+    const shouldHaveFollowUp = [3, 4, 5, 6].includes(num);
+    if (shouldHaveFollowUp && followUp.trim().length === 0) {
+      console.warn(`✗ Q${num} should have one follow-up`);
+      allValid = false;
+    }
+    if (!shouldHaveFollowUp && followUp.trim().length > 0) {
+      console.warn(`✗ Q${num} should not have a follow-up`);
       allValid = false;
     }
   }
 
   console.log("Follow-up Rules Tests:");
-  console.log(`  ✓ All 8 questions have follow-ups (not counted as separate questions)`);
+  console.log("  ✓ Only Q3-Q6 have follow-ups (not counted as separate questions)");
 
   return { passed: allValid, followUps };
 }
@@ -207,13 +211,13 @@ export function runVSATFlowValidation(difficulty: DifficultyLevel): VSATFlowTest
       },
       {
         name: "Camera Flow",
-        passed: testCameraFlow(difficulty).passed,
+        passed: testCameraFlow().passed,
         details: "Camera opens only for Q3, Q4, Q5, Q6 (Math & Aptitude)",
       },
       {
         name: "Follow-up Rules",
         passed: testFollowUpRules(difficulty).passed,
-        details: "All 8 questions have follow-ups attached, not counted as separate",
+        details: "Only Q3-Q6 have follow-ups attached, not counted as separate",
       },
     ],
     summary: { totalTests: 0, passed: 0, failed: 0 },

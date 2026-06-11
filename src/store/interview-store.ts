@@ -10,6 +10,7 @@ import {
   ModelProvider,
   TranscriptEntry,
   TurnRubricFeedback,
+  VSATInterviewStage,
 } from "@/types/interview";
 import { FILLER_WORDS } from "@/utils/filler-words";
 
@@ -41,7 +42,7 @@ interface InterviewState {
   currentQuestionNumber?: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
   isFollowUpStage: boolean;
   questionsCompleted: number;
-  vsatStage?: "intro" | "question" | "followup" | "waiting_for_verification" | "verifying_image" | "evaluated" | "report" | "ended";
+  vsatStage?: VSATInterviewStage;
   verificationPending: boolean;
 
   setInterviewType: (type: InterviewType) => void;
@@ -71,7 +72,7 @@ interface InterviewState {
   moveToNextQuestion: () => void;
   resetSession: () => void;
   reset: () => void;
-  setVsatStage: (stage: "intro" | "question" | "followup" | "waiting_for_verification" | "verifying_image" | "evaluated" | "report" | "ended") => void;
+  setVsatStage: (stage: VSATInterviewStage | undefined) => void;
   setVerificationPending: (pending: boolean) => void;
 }
 
@@ -105,7 +106,7 @@ const initialState = {
   currentQuestionNumber: undefined as 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | undefined,
   isFollowUpStage: false,
   questionsCompleted: 0,
-  vsatStage: undefined as "intro" | "question" | "followup" | "waiting_for_verification" | "verifying_image" | "evaluated" | "report" | "ended" | undefined,
+  vsatStage: undefined as VSATInterviewStage | undefined,
   verificationPending: false,
 };
 
@@ -129,10 +130,15 @@ export const useInterviewStore = create<InterviewState>((set) => ({
     })),
   pushTranscript: (entry) =>
     set((s) => ({
-      transcript: [
-        ...s.transcript,
-        { ...entry, id: crypto.randomUUID(), timestamp: Date.now() },
-      ],
+      transcript:
+        s.transcript.at(-1)?.role === entry.role &&
+        s.transcript.at(-1)?.text.trim() === entry.text.trim() &&
+        Date.now() - (s.transcript.at(-1)?.timestamp ?? 0) < 1500
+          ? s.transcript
+          : [
+              ...s.transcript,
+              { ...entry, id: crypto.randomUUID(), timestamp: Date.now() },
+            ],
       interimText: "",
     })),
   setInterimText: (interimText) => set({ interimText }),
@@ -143,7 +149,7 @@ export const useInterviewStore = create<InterviewState>((set) => ({
   markResponseStart: () => set({ lastResponseStart: Date.now() }),
   incrementPause: () => set((s) => ({ pauseCount: s.pauseCount + 1 })),
   showCameraPanel: (mode) => set({ showCameraVerification: true, cameraVerificationMode: mode }),
-  hideCameraPanel: () => set({ showCameraVerification: false }),
+  hideCameraPanel: () => set({ showCameraVerification: false, cameraVerificationMode: undefined }),
   setLastQuestionRequiresHandwriting: (value) => set({ lastQuestionRequiresHandwriting: value }),
   setCurrentQuestionNumber: (num) => set({ currentQuestionNumber: num }),
   moveToFollowUp: () => set({ isFollowUpStage: true }),
@@ -181,13 +187,16 @@ export const useInterviewStore = create<InterviewState>((set) => ({
       showCameraVerification: false,
       cameraVerificationMode: undefined,
       lastQuestionRequiresHandwriting: false,
-      currentQuestionNumber: 1,
+      currentQuestionNumber: undefined,
       isFollowUpStage: false,
       questionsCompleted: 0,
       vsatStage: undefined,
       verificationPending: false,
     })),
   reset: () => set({ ...initialState, fillerWords: { ...baseFiller } }),
-  setVsatStage: (stage) => set({ vsatStage: stage }),
+  setVsatStage: (stage) => {
+    console.log("VSAT_STAGE", stage);
+    set({ vsatStage: stage });
+  },
   setVerificationPending: (pending) => set({ verificationPending: pending }),
 }));

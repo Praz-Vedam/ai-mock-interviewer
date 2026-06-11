@@ -7,15 +7,22 @@ export type ModelProvider = "auto" | "ollama" | "grok" | "groq" | "huggingface";
 export type InterviewRoundStage = "intro" | "deep-dive" | "cross-questioning" | "wrap-up";
 
 export enum VSATInterviewStage {
-  INTRO = "intro",
-  QUESTION = "question",
-  FOLLOWUP = "followup",
-  WAITING_FOR_VERIFICATION = "waiting_for_verification",
-  VERIFYING_IMAGE = "verifying_image",
-  EVALUATED = "evaluated",
-  REPORT = "report",
-  ENDED = "ended",
+  INTRO = "INTRO",
+  QUESTION = "QUESTION",
+  FOLLOWUP = "FOLLOWUP",
+  WAITING_FOR_IMAGE = "WAITING_FOR_IMAGE",
+  VISION_EVALUATION = "VISION_EVALUATION",
+  QUESTION_EVALUATION = "QUESTION_EVALUATION",
+  NEXT_QUESTION = "NEXT_QUESTION",
+  INTERVIEW_COMPLETE = "INTERVIEW_COMPLETE",
 }
+
+export type VSATQuestionCategory =
+  | "introduction"
+  | "mathematics"
+  | "aptitude"
+  | "logical-reasoning"
+  | "general-knowledge";
 
 export interface TranscriptEntry {
   id: string;
@@ -43,6 +50,7 @@ export interface VerificationResult {
   model: string;
   verified: boolean;
   answerScore: number;
+  imageScore?: number;
   reasoningScore: number;
   totalScore: number;
   confidence: number;
@@ -50,6 +58,7 @@ export interface VerificationResult {
   missingItems: string[];
   ignoredText?: string;
   feedback: string;
+  capturedImage?: string;
   imageDataUrl?: string;
   mimeType?: string;
   createdAt: number;
@@ -58,7 +67,7 @@ export interface VerificationResult {
 export interface VSATQuestionScore {
   questionNumber: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
   question: string;
-  category: "introduction" | "project" | "mathematics" | "aptitude" | "logical-reasoning" | "general-knowledge";
+  category: VSATQuestionCategory;
   candidateAnswer: string;
   followupAnswer: string;
   answerScore?: number;
@@ -72,6 +81,7 @@ export interface InterviewTurnAnalysis {
   id: string;
   question: string;
   candidateAnswer: string;
+  followupAnswer?: string;
   aiFollowUp: string;
   stage: InterviewRoundStage;
   fillerCount: number;
