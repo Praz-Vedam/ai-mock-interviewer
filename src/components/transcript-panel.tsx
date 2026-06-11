@@ -14,6 +14,11 @@ export function TranscriptPanel({
 }) {
   const bottomRef = useRef<HTMLDivElement>(null);
 
+  console.log("[UI] TranscriptPanel render", {
+    transcriptLength: transcript.length,
+    interimText: interimText ?? "(empty)",
+  });
+
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [transcript, interimText]);

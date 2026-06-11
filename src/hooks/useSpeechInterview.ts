@@ -33,6 +33,8 @@ export function useSpeechInterview() {
   const processingRef = useRef(false);
   const acceptingCandidateSpeechRef = useRef(false);
   const lastSubmittedSpeechRef = useRef({ text: "", timestamp: 0 });
+  const startingRef = useRef(false);
+  const recognitionRunRef = useRef(0);
   const sessionIdRef = useRef<string | null>(null);
   const vsatStateRef = useRef(initializeVsatInterview());
   const interviewEndedRef = useRef(false);
@@ -104,19 +106,25 @@ export function useSpeechInterview() {
   }, [endSession]);
 
   const resetSpeechCapture = useCallback(() => {
+    console.log("[SPEECH] resetSpeechCapture", { pendingBefore: pendingAnswerRef.current });
     pendingAnswerRef.current = "";
     setInterimText("");
+    console.log("[SPEECH] resetSpeechCapture done", { pendingAfter: pendingAnswerRef.current });
   }, [setInterimText]);
 
   const pauseSpeechCapture = useCallback(() => {
+    console.log("[SPEECH] pauseSpeechCapture", { acceptingBefore: acceptingCandidateSpeechRef.current });
     acceptingCandidateSpeechRef.current = false;
     resetSpeechCapture();
+    console.log("[SPEECH] pauseSpeechCapture done", { acceptingAfter: acceptingCandidateSpeechRef.current });
   }, [resetSpeechCapture]);
 
   const resumeSpeechCapture = useCallback(() => {
+    console.log("[SPEECH] resumeSpeechCapture");
     resetSpeechCapture();
     acceptingCandidateSpeechRef.current = true;
     markResponseStart();
+    console.log("[SPEECH] resumeSpeechCapture done", { accepting: acceptingCandidateSpeechRef.current });
   }, [markResponseStart, resetSpeechCapture]);
 
   const speakInterviewer = useCallback(
@@ -125,7 +133,14 @@ export function useSpeechInterview() {
       setAiSpeaking(true);
       await speakText(text);
       setAiSpeaking(false);
-      resumeSpeechCapture();
+      const storeState = useInterviewStore.getState();
+      if (
+        storeState.isRecording &&
+        !interviewEndedRef.current &&
+        !vsatStateRef.current.verificationPending
+      ) {
+        resumeSpeechCapture();
+      }
     },
     [pauseSpeechCapture, resumeSpeechCapture, setAiSpeaking]
   );
@@ -223,7 +238,16 @@ export function useSpeechInterview() {
 
   const processCandidateResponse = useCallback(
     async (text: string) => {
-      if (processingRef.current || !text.trim() || interviewEndedRef.current) return;
+      console.log("[SPEECH] processCandidateResponse start", {
+        text,
+        processing: processingRef.current,
+        accepting: acceptingCandidateSpeechRef.current,
+        interviewEnded: interviewEndedRef.current,
+      });
+      if (processingRef.current || !text.trim() || interviewEndedRef.current) {
+        console.log("[SPEECH] processCandidateResponse early exit");
+        return;
+      }
 
       if (interviewType === "vsat") {
         const stage = vsatStateRef.current.stage;
@@ -426,25 +450,48 @@ export function useSpeechInterview() {
   );
 
   const finishSpeaking = useCallback(() => {
-    if (processingRef.current || !acceptingCandidateSpeechRef.current) return;
+    console.log("[SPEECH] finishSpeaking", {
+      processing: processingRef.current,
+      accepting: acceptingCandidateSpeechRef.current,
+      interimText: useInterviewStore.getState().interimText,
+      pendingAnswer: pendingAnswerRef.current,
+    });
+    if (processingRef.current || !acceptingCandidateSpeechRef.current) {
+      console.log("[SPEECH] finishSpeaking skipped - processing or not accepting");
+      return;
+    }
 
     const text =
       useInterviewStore.getState().interimText.trim() || pendingAnswerRef.current.trim();
-    if (!text) return;
+    if (!text) {
+      console.log("[SPEECH] finishSpeaking skipped - no text");
+      return;
+    }
 
     const now = Date.now();
     if (lastSubmittedSpeechRef.current.text === text && now - lastSubmittedSpeechRef.current.timestamp < 1500) {
+      console.log("[SPEECH] finishSpeaking skipped - duplicate recent submission");
       resetSpeechCapture();
       return;
     }
 
+    console.log("[SPEECH] finishSpeaking processing:", text);
     lastSubmittedSpeechRef.current = { text, timestamp: now };
     pauseSpeechCapture();
     void processCandidateResponse(text);
   }, [pauseSpeechCapture, processCandidateResponse, resetSpeechCapture]);
 
   const start = useCallback(async () => {
+    console.log("[SPEECH] start called");
+    if (startingRef.current || useInterviewStore.getState().isRecording) {
+      console.warn("[SPEECH] start skipped - interview already starting or recording", {
+        starting: startingRef.current,
+        isRecording: useInterviewStore.getState().isRecording,
+      });
+      return;
+    }
     if (!isSpeechRecognitionSupported()) {
+      console.log("[SPEECH] Speech recognition not supported");
       pushTranscript({
         role: "system",
         text: "Speech recognition unavailable. Use Chrome or Edge for voice interviews.",
@@ -452,88 +499,148 @@ export function useSpeechInterview() {
       return;
     }
 
-    interviewEndedRef.current = false;
-    acceptingCandidateSpeechRef.current = false;
-    useInterviewStore.getState().resetSession();
-    markResponseStart();
-    resetSpeechCapture();
-    vsatPrimaryAnswerRef.current = "";
-    vsatFollowupAnswerRef.current = "";
-    vsatLastScoreRef.current = null;
-    vsatLastVerificationRef.current = undefined;
-    vsatLastFillerCountRef.current = 0;
-    setRecording(true);
-    sessionIdRef.current = startSession({
-      type: interviewType,
-      difficulty,
-      provider: modelProvider,
-      strictMode,
-      resumeText: interviewType === "resume" ? resumeText : undefined,
-    });
-
-    let opening: string;
-
-    if (interviewType === "vsat") {
-      const initialState = initializeVsatInterview();
-      setVsatState(initialState);
-      const questionState = beginFirstQuestion(initialState, difficulty);
-      setVsatState(questionState);
-
-      const question = getVSATQuestion(1, difficulty);
-      opening = question?.questionPrompt ?? "Introduce yourself and discuss how your academic interests have evolved.";
-    } else {
-      opening = await generateInterviewerReply({
+    startingRef.current = true;
+    try {
+      console.log("[SPEECH] Initializing interview session");
+      interviewEndedRef.current = false;
+      acceptingCandidateSpeechRef.current = false;
+      recognitionRunRef.current += 1;
+      const recognitionRun = recognitionRunRef.current;
+      recognitionRef.current?.stop();
+      recognitionRef.current = null;
+      pendingAnswerRef.current = "";
+      lastSubmittedSpeechRef.current = { text: "", timestamp: 0 };
+      useInterviewStore.getState().resetSession();
+      markResponseStart();
+      resetSpeechCapture();
+      vsatPrimaryAnswerRef.current = "";
+      vsatFollowupAnswerRef.current = "";
+      vsatLastScoreRef.current = null;
+      vsatLastVerificationRef.current = undefined;
+      vsatLastFillerCountRef.current = 0;
+      setRecording(true);
+      sessionIdRef.current = startSession({
         type: interviewType,
-        message: "",
-        history: [],
         difficulty,
         provider: modelProvider,
         strictMode,
         resumeText: interviewType === "resume" ? resumeText : undefined,
-        isOpening: true,
       });
-    }
+      console.log("[SPEECH] Session started with ID:", sessionIdRef.current);
 
-    if (interviewEndedRef.current) return;
+      let opening: string;
 
-    pushTranscript({ role: "interviewer", text: opening });
-    if (sessionIdRef.current) {
-      updateSession({
-        id: sessionIdRef.current,
-        currentTime: Date.now(),
-        title: `${opening.slice(0, 44)}${opening.length > 44 ? "..." : ""}`,
-        transcriptPreview: opening,
-      });
-    }
-    await speakInterviewer(opening);
+      if (interviewType === "vsat") {
+        const initialState = initializeVsatInterview();
+        setVsatState(initialState);
+        const questionState = beginFirstQuestion(initialState, difficulty);
+        setVsatState(questionState);
 
-    if (interviewEndedRef.current) return;
+        const question = getVSATQuestion(1, difficulty);
+        opening = question?.questionPrompt ?? "Introduce yourself and discuss how your academic interests have evolved.";
+      } else {
+        opening = await generateInterviewerReply({
+          type: interviewType,
+          message: "",
+          history: [],
+          difficulty,
+          provider: modelProvider,
+          strictMode,
+          resumeText: interviewType === "resume" ? resumeText : undefined,
+          isOpening: true,
+        });
+      }
 
-    const recognition = createSpeechRecognizer({
+      if (interviewEndedRef.current) return;
+
+      pushTranscript({ role: "interviewer", text: opening });
+      if (sessionIdRef.current) {
+        updateSession({
+          id: sessionIdRef.current,
+          currentTime: Date.now(),
+          title: `${opening.slice(0, 44)}${opening.length > 44 ? "..." : ""}`,
+          transcriptPreview: opening,
+        });
+      }
+      await speakInterviewer(opening);
+
+      if (interviewEndedRef.current || recognitionRun !== recognitionRunRef.current) return;
+
+      const recognition = createSpeechRecognizer({
       onInterim: (text) => {
-        if (!acceptingCandidateSpeechRef.current || processingRef.current) return;
+        console.log("[SPEECH] onInterim callback", {
+          text,
+          accepting: acceptingCandidateSpeechRef.current,
+          processing: processingRef.current,
+        });
+        if (!acceptingCandidateSpeechRef.current || processingRef.current) {
+          console.log("[SPEECH] onInterim ignored");
+          return;
+        }
         const combined = pendingAnswerRef.current
           ? `${pendingAnswerRef.current} ${text}`.trim()
           : text;
+        console.log("[SPEECH] Setting interim text:", combined);
         setInterimText(combined);
       },
       onFinal: (text) => {
-        if (!acceptingCandidateSpeechRef.current || processingRef.current) return;
+        console.log("[SPEECH] onFinal callback", {
+          text,
+          accepting: acceptingCandidateSpeechRef.current,
+          processing: processingRef.current,
+        });
+        if (!acceptingCandidateSpeechRef.current || processingRef.current) {
+          console.log("[SPEECH] onFinal ignored");
+          return;
+        }
         pendingAnswerRef.current = pendingAnswerRef.current
           ? `${pendingAnswerRef.current} ${text}`.trim()
           : text;
+        console.log("[SPEECH] Updated pendingAnswer:", pendingAnswerRef.current);
         setInterimText(pendingAnswerRef.current);
       },
       onEnd: () => {
-        if (useInterviewStore.getState().isRecording && !interviewEndedRef.current) {
-          recognitionRef.current?.start();
+        console.log("[SPEECH] Recognition ended callback", {
+          isRecording: useInterviewStore.getState().isRecording,
+          interviewEnded: interviewEndedRef.current,
+          isCurrentRun: recognitionRun === recognitionRunRef.current,
+        });
+        if (
+          recognitionRun === recognitionRunRef.current &&
+          recognitionRef.current === recognition &&
+          useInterviewStore.getState().isRecording &&
+          !interviewEndedRef.current
+        ) {
+          console.log("[SPEECH] Restarting recognition");
+          try {
+            recognitionRef.current?.start();
+          } catch (error) {
+            console.warn(
+              "[SPEECH] Recognition restart skipped",
+              error instanceof Error ? error.message : String(error)
+            );
+          }
         }
       },
     });
 
-    if (!recognition) return;
-    recognitionRef.current = recognition;
-    recognition.start();
+      if (!recognition) {
+        console.log("[SPEECH] Failed to create recognition");
+        return;
+      }
+      recognitionRef.current = recognition;
+      console.log("[SPEECH] Starting recognition");
+      try {
+        recognition.start();
+      } catch (error) {
+        console.warn(
+          "[SPEECH] Recognition start failed",
+          error instanceof Error ? error.message : String(error)
+        );
+      }
+    } finally {
+      startingRef.current = false;
+    }
   }, [
     difficulty,
     interviewType,
@@ -552,8 +659,11 @@ export function useSpeechInterview() {
   ]);
 
   const stop = useCallback(() => {
+    console.log("[SPEECH] stop called");
     interviewEndedRef.current = true;
     acceptingCandidateSpeechRef.current = false;
+    startingRef.current = false;
+    recognitionRunRef.current += 1;
     setRecording(false);
     recognitionRef.current?.stop();
     recognitionRef.current = null;
@@ -578,6 +688,7 @@ export function useSpeechInterview() {
     setVerificationPending(false);
     setCurrentQuestionNumber(undefined);
     endActiveSession();
+    console.log("[SPEECH] stop completed");
   }, [
     endActiveSession,
     hideCameraPanel,
@@ -666,6 +777,8 @@ export function useSpeechInterview() {
   useEffect(() => {
     return () => {
       interviewEndedRef.current = true;
+      startingRef.current = false;
+      recognitionRunRef.current += 1;
       recognitionRef.current?.stop();
       stopSpeaking();
       hideCameraPanel();

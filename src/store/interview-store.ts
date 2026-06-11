@@ -129,19 +129,34 @@ export const useInterviewStore = create<InterviewState>((set) => ({
       fillerTimeline: [...s.fillerTimeline, { word, timestamp: Date.now() }],
     })),
   pushTranscript: (entry) =>
-    set((s) => ({
-      transcript:
+    set((s) => {
+      const isDuplicate =
         s.transcript.at(-1)?.role === entry.role &&
         s.transcript.at(-1)?.text.trim() === entry.text.trim() &&
-        Date.now() - (s.transcript.at(-1)?.timestamp ?? 0) < 1500
-          ? s.transcript
-          : [
-              ...s.transcript,
-              { ...entry, id: crypto.randomUUID(), timestamp: Date.now() },
-            ],
-      interimText: "",
-    })),
-  setInterimText: (interimText) => set({ interimText }),
+        Date.now() - (s.transcript.at(-1)?.timestamp ?? 0) < 1500;
+      const newTranscript = isDuplicate
+        ? s.transcript
+        : [
+            ...s.transcript,
+            { ...entry, id: crypto.randomUUID(), timestamp: Date.now() },
+          ];
+      console.log("[STORE] pushTranscript", {
+        role: entry.role,
+        textLength: entry.text.length,
+        isDuplicate,
+        transcriptLengthBefore: s.transcript.length,
+        transcriptLengthAfter: newTranscript.length,
+        latestItem: newTranscript.at(-1),
+      });
+      return {
+        transcript: newTranscript,
+        interimText: "",
+      };
+    }),
+  setInterimText: (interimText) => {
+    console.log("[STORE] setInterimText", { interimText });
+    set({ interimText });
+  },
   setScore: (score) => set({ score }),
   setLastTurnRubric: (lastTurnRubric) => set({ lastTurnRubric }),
   setResumeText: (resumeText) => set({ resumeText }),
@@ -157,42 +172,49 @@ export const useInterviewStore = create<InterviewState>((set) => ({
     set((s) => ({
       isFollowUpStage: false,
       questionsCompleted: s.questionsCompleted + 1,
-      currentQuestionNumber:
-        s.currentQuestionNumber && s.currentQuestionNumber < 8
-          ? ((s.currentQuestionNumber + 1) as 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8)
-          : undefined,
     })),
   resetSession: () =>
-    set((s) => ({
-      isRecording: false,
-      isAiSpeaking: false,
-      isProcessing: false,
-      elapsedSeconds: 0,
-      confidence: 72,
-      questionIndex: 0,
-      fillerWords: { ...baseFiller },
-      fillerTimeline: [],
-      transcript: [],
-      interimText: "",
-      score: undefined,
-      lastTurnRubric: undefined,
-      lastResponseStart: Date.now(),
-      pauseCount: 0,
-      roundStage: "intro",
-      interviewType: s.interviewType,
-      difficulty: s.difficulty,
-      modelProvider: s.modelProvider,
-      strictMode: s.strictMode,
-      resumeText: s.resumeText,
-      showCameraVerification: false,
-      cameraVerificationMode: undefined,
-      lastQuestionRequiresHandwriting: false,
-      currentQuestionNumber: undefined,
-      isFollowUpStage: false,
-      questionsCompleted: 0,
-      vsatStage: undefined,
-      verificationPending: false,
-    })),
+    set((s) => {
+      console.log("[STORE] resetSession", {
+        transcriptLengthBefore: s.transcript.length,
+        interimTextBefore: s.interimText,
+      });
+      const newState = {
+        isRecording: false,
+        isAiSpeaking: false,
+        isProcessing: false,
+        elapsedSeconds: 0,
+        confidence: 72,
+        questionIndex: 0,
+        fillerWords: { ...baseFiller },
+        fillerTimeline: [],
+        transcript: [],
+        interimText: "",
+        score: undefined,
+        lastTurnRubric: undefined,
+        lastResponseStart: Date.now(),
+        pauseCount: 0,
+        roundStage: "intro" as InterviewRoundStage,
+        interviewType: s.interviewType,
+        difficulty: s.difficulty,
+        modelProvider: s.modelProvider,
+        strictMode: s.strictMode,
+        resumeText: s.resumeText,
+        showCameraVerification: false,
+        cameraVerificationMode: undefined,
+        lastQuestionRequiresHandwriting: false,
+        currentQuestionNumber: undefined,
+        isFollowUpStage: false,
+        questionsCompleted: 0,
+        vsatStage: undefined,
+        verificationPending: false,
+      };
+      console.log("[STORE] resetSession done", {
+        transcriptLengthAfter: newState.transcript.length,
+        interimTextAfter: newState.interimText,
+      });
+      return newState;
+    }),
   reset: () => set({ ...initialState, fillerWords: { ...baseFiller } }),
   setVsatStage: (stage) => {
     console.log("VSAT_STAGE", stage);

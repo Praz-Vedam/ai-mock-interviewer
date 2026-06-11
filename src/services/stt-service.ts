@@ -25,12 +25,25 @@ export function createSpeechRecognizer(callbacks: STTCallbacks): SpeechRecogniti
     if (!text) return;
 
     const isFinal = results[results.length - 1]?.isFinal;
-    if (isFinal) callbacks.onFinal(text);
-    else callbacks.onInterim(text);
+    console.log("[STT] Result received", { isFinal, text, resultIndex: event.resultIndex, resultsLength: event.results.length });
+    if (isFinal) {
+      console.log("[STT] Final text:", text);
+      callbacks.onFinal(text);
+    }
+    else {
+      console.log("[STT] Interim text:", text);
+      callbacks.onInterim(text);
+    }
   };
 
-  recognition.onerror = () => callbacks.onError?.("Speech recognition error");
-  recognition.onend = () => callbacks.onEnd?.();
+  recognition.onerror = (event) => {
+    console.log("[STT] Speech recognition error:", event.error);
+    callbacks.onError?.("Speech recognition error");
+  };
+  recognition.onend = () => {
+    console.log("[STT] Recognition ended");
+    callbacks.onEnd?.();
+  };
 
   return recognition;
 }
