@@ -10,7 +10,7 @@ export function FeaturesSection() {
   return (
     <section id="features" className="py-20">
       <div className="mx-auto max-w-6xl px-6">
-        <div className="mb-12 text-center">
+        <div className="mb-12 mt-40 text-center">
           <h2 className="text-3xl font-bold md:text-4xl">Built for serious practice</h2>
           <p className="mt-3 text-zinc-400">Everything you need for a realistic interview experience.</p>
         </div>

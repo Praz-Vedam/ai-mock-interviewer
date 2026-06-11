@@ -1,6 +1,6 @@
 import { Card } from "@/components/ui/card";
 import { EvaluationScore } from "@/types/interview";
-import { getScoreColor, getScoreLabel } from "@/services/evaluation-engine";
+import { getScoreColor, getScoreLabel, summarizeScore } from "@/services/evaluation-engine";
 
 export function EvaluationCard({ score }: { score?: EvaluationScore }) {
   if (!score) {
@@ -13,11 +13,11 @@ export function EvaluationCard({ score }: { score?: EvaluationScore }) {
   }
 
   const metrics = [
+    { label: "Technical Accuracy", value: score.technicalAccuracy },
     { label: "Communication", value: score.communication },
-    { label: "Technical Clarity", value: score.technicalClarity },
     { label: "Confidence", value: score.confidence },
+    { label: "Reasoning", value: score.reasoning },
     { label: "Completeness", value: score.completeness },
-    { label: "Filler Usage", value: score.fillerUsage },
   ];
 
   return (
@@ -28,19 +28,21 @@ export function EvaluationCard({ score }: { score?: EvaluationScore }) {
           {score.overall}
         </span>
       </div>
-      <p className={`mb-3 text-xs ${getScoreColor(score.overall)}`}>{getScoreLabel(score.overall)}</p>
-      <div className="space-y-2">
+      <p className={`mb-3 text-xs ${getScoreColor(score.overall)}`}>
+        {getScoreLabel(score.overall)} · {summarizeScore(score)}
+      </p>
+      <div className="grid grid-cols-2 gap-2">
         {metrics.map((m) => (
-          <div key={m.label} className="flex items-center justify-between text-sm">
-            <span className="text-zinc-400">{m.label}</span>
-            <div className="flex items-center gap-2">
-              <div className="h-1.5 w-20 overflow-hidden rounded-full bg-white/10">
+          <div key={m.label} className="rounded-xl border border-white/10 bg-black/20 p-3">
+            <p className="text-[11px] uppercase tracking-wide text-zinc-500">{m.label}</p>
+            <div className="mt-2 flex items-end justify-between gap-2">
+              <span className="text-2xl font-semibold text-white">{m.value}</span>
+              <div className="h-2 flex-1 overflow-hidden rounded-full bg-white/10">
                 <div
                   className="h-full rounded-full bg-gradient-to-r from-cyan-500 to-purple-500"
                   style={{ width: `${m.value}%` }}
                 />
               </div>
-              <span className="w-6 text-right text-zinc-300">{m.value}</span>
             </div>
           </div>
         ))}

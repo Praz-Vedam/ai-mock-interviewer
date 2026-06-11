@@ -7,11 +7,11 @@ import { Card } from "@/components/ui/card";
 export function AnalyticsChart({ score }: { score?: EvaluationScore }) {
   if (!score) return null;
   const data = [
+    { metric: "Tech", value: score.technicalAccuracy },
     { metric: "Comm", value: score.communication },
-    { metric: "Tech", value: score.technicalClarity },
     { metric: "Conf", value: score.confidence },
+    { metric: "Reason", value: score.reasoning },
     { metric: "Comp", value: score.completeness },
-    { metric: "Filler", value: score.fillerUsage },
   ];
   return (
     <Card className="h-72">

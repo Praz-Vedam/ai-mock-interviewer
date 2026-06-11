@@ -4,13 +4,13 @@ export function InterviewTypesSection() {
   return (
     <section id="types" className="py-20">
       <div className="mx-auto max-w-6xl px-6">
-        <div className="mb-12 text-center">
+        <div className="mt-30 text-center">
           <h2 className="text-3xl font-bold md:text-4xl">Interview Types</h2>
           <p className="mt-3 text-zinc-400">
             Separate prompt strategies and evaluation logic for each round.
           </p>
         </div>
-        <div className="grid gap-4 md:grid-cols-2">
+        <div className="grid gap-4 md:grid-cols-2 mt-9">
           <InterviewCard
             type="hr"
             title="HR Interview"

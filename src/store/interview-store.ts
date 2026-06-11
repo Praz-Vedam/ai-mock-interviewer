@@ -35,6 +35,14 @@ interface InterviewState {
   lastTurnRubric?: TurnRubricFeedback;
   lastResponseStart: number;
   pauseCount: number;
+  showCameraVerification: boolean;
+  cameraVerificationMode?: "handwritten" | "whiteboard";
+  lastQuestionRequiresHandwriting: boolean;
+  currentQuestionNumber?: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
+  isFollowUpStage: boolean;
+  questionsCompleted: number;
+  vsatStage?: "intro" | "question" | "followup" | "waiting_for_verification" | "verifying_image" | "evaluated" | "report" | "ended";
+  verificationPending: boolean;
 
   setInterviewType: (type: InterviewType) => void;
   setDifficulty: (d: DifficultyLevel) => void;
@@ -55,7 +63,16 @@ interface InterviewState {
   incrementQuestion: () => void;
   markResponseStart: () => void;
   incrementPause: () => void;
+  showCameraPanel: (mode: "handwritten" | "whiteboard") => void;
+  hideCameraPanel: () => void;
+  setLastQuestionRequiresHandwriting: (value: boolean) => void;
+  setCurrentQuestionNumber: (num: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | undefined) => void;
+  moveToFollowUp: () => void;
+  moveToNextQuestion: () => void;
+  resetSession: () => void;
   reset: () => void;
+  setVsatStage: (stage: "intro" | "question" | "followup" | "waiting_for_verification" | "verifying_image" | "evaluated" | "report" | "ended") => void;
+  setVerificationPending: (pending: boolean) => void;
 }
 
 const baseFiller = Object.fromEntries(FILLER_WORDS.map((w) => [w, 0]));
@@ -82,6 +99,14 @@ const initialState = {
   lastTurnRubric: undefined as TurnRubricFeedback | undefined,
   lastResponseStart: Date.now(),
   pauseCount: 0,
+  showCameraVerification: false,
+  cameraVerificationMode: undefined as "handwritten" | "whiteboard" | undefined,
+  lastQuestionRequiresHandwriting: false,
+  currentQuestionNumber: undefined as 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | undefined,
+  isFollowUpStage: false,
+  questionsCompleted: 0,
+  vsatStage: undefined as "intro" | "question" | "followup" | "waiting_for_verification" | "verifying_image" | "evaluated" | "report" | "ended" | undefined,
+  verificationPending: false,
 };
 
 export const useInterviewStore = create<InterviewState>((set) => ({
@@ -117,5 +142,52 @@ export const useInterviewStore = create<InterviewState>((set) => ({
   incrementQuestion: () => set((s) => ({ questionIndex: s.questionIndex + 1 })),
   markResponseStart: () => set({ lastResponseStart: Date.now() }),
   incrementPause: () => set((s) => ({ pauseCount: s.pauseCount + 1 })),
+  showCameraPanel: (mode) => set({ showCameraVerification: true, cameraVerificationMode: mode }),
+  hideCameraPanel: () => set({ showCameraVerification: false }),
+  setLastQuestionRequiresHandwriting: (value) => set({ lastQuestionRequiresHandwriting: value }),
+  setCurrentQuestionNumber: (num) => set({ currentQuestionNumber: num }),
+  moveToFollowUp: () => set({ isFollowUpStage: true }),
+  moveToNextQuestion: () =>
+    set((s) => ({
+      isFollowUpStage: false,
+      questionsCompleted: s.questionsCompleted + 1,
+      currentQuestionNumber:
+        s.currentQuestionNumber && s.currentQuestionNumber < 8
+          ? ((s.currentQuestionNumber + 1) as 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8)
+          : undefined,
+    })),
+  resetSession: () =>
+    set((s) => ({
+      isRecording: false,
+      isAiSpeaking: false,
+      isProcessing: false,
+      elapsedSeconds: 0,
+      confidence: 72,
+      questionIndex: 0,
+      fillerWords: { ...baseFiller },
+      fillerTimeline: [],
+      transcript: [],
+      interimText: "",
+      score: undefined,
+      lastTurnRubric: undefined,
+      lastResponseStart: Date.now(),
+      pauseCount: 0,
+      roundStage: "intro",
+      interviewType: s.interviewType,
+      difficulty: s.difficulty,
+      modelProvider: s.modelProvider,
+      strictMode: s.strictMode,
+      resumeText: s.resumeText,
+      showCameraVerification: false,
+      cameraVerificationMode: undefined,
+      lastQuestionRequiresHandwriting: false,
+      currentQuestionNumber: 1,
+      isFollowUpStage: false,
+      questionsCompleted: 0,
+      vsatStage: undefined,
+      verificationPending: false,
+    })),
   reset: () => set({ ...initialState, fillerWords: { ...baseFiller } }),
+  setVsatStage: (stage) => set({ vsatStage: stage }),
+  setVerificationPending: (pending) => set({ verificationPending: pending }),
 }));

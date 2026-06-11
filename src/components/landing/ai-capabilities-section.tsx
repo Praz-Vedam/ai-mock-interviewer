@@ -7,16 +7,16 @@ import { Card } from "@/components/ui/card";
 
 export function AICapabilitiesSection() {
   return (
-    <section id="ai" className="py-20">
+    <section id="ai" className="">
       <div className="mx-auto max-w-6xl px-6">
         <div className="grid items-center gap-12 lg:grid-cols-2">
           <div>
-            <h2 className="text-3xl font-bold md:text-4xl">AI Interview Engine</h2>
-            <p className="mt-4 text-zinc-400">
+            <h2 className="text-3xl font-bold md:text-4xl mt-16">AI Interview Engine</h2>
+            <p className="mb-5 py-3 text-zinc-400">
               Powered by Hugging Face models with a modular service layer. Runs in demo mode without
               an API key, or connects to Qwen2.5 for live inference.
             </p>
-            <ul className="mt-6 space-y-3">
+            <ul className=" space-y-3">
               {aiCapabilities.map((cap) => (
                 <li key={cap} className="flex items-start gap-3 text-sm text-zinc-300">
                   <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-cyan-400" />

@@ -47,27 +47,37 @@ export function evaluateAnswer(input: EvaluateInput): EvaluationScore {
   );
 
   const communication = Math.min(
-    95,
-    40 + wordCount * 0.9 + Math.min(sentenceCount, 4) * 4 + (hasEvidence ? 7 : 0)
+    100,
+    38 + wordCount * 0.85 + Math.min(sentenceCount, 4) * 5 + (hasEvidence ? 8 : 0)
   );
   const keywordHits = technicalKeywords[type].filter((k) => lower.includes(k)).length;
-  const technicalClarity = Math.min(
-    95,
-    35 + keywordHits * 7 + (lower.includes("because") ? 7 : 0) + (hasTradeoff ? 8 : 0)
+  const technicalAccuracy = Math.min(
+    100,
+    34 + keywordHits * 8 + (lower.includes("because") ? 6 : 0) + (hasTradeoff ? 10 : 0)
   );
-  const completeness = Math.min(95, 30 + Math.min(wordCount, 120) * 0.5 + (hasEvidence ? 8 : 0));
+  const reasoning = Math.min(
+    100,
+    30 +
+      Math.min(sentenceCount, 5) * 8 +
+      (hasTradeoff ? 10 : 0) +
+      (/\b(first|then|finally|step|therefore|hence|so)\b/i.test(lower) ? 8 : 0)
+  );
+  const completeness = Math.min(100, 28 + Math.min(wordCount, 120) * 0.55 + (hasEvidence ? 10 : 0));
   const brevityPenalty = wordCount < 12 ? 12 : 0;
-  const fillerUsage = Math.max(30, 100 - fillerCount * 6 - brevityPenalty);
+  const fillerUsage = Math.max(25, 100 - fillerCount * 6 - brevityPenalty);
 
   const difficultyBonus = difficulty === "hard" ? 5 : difficulty === "easy" ? -3 : 0;
   const overall = Math.round(
-    (communication + technicalClarity + confidence + completeness + fillerUsage) / 5 + difficultyBonus
+    (communication + technicalAccuracy + confidence + reasoning + completeness + fillerUsage) /
+      6 +
+      difficultyBonus
   );
 
   return {
     communication: Math.round(communication),
-    technicalClarity: Math.round(technicalClarity),
+    technicalAccuracy: Math.round(technicalAccuracy),
     confidence: Math.round(confidence),
+    reasoning: Math.round(reasoning),
     completeness: Math.round(completeness),
     fillerUsage: Math.round(fillerUsage),
     overall: Math.min(99, Math.max(40, overall)),
@@ -142,5 +152,47 @@ export function evaluateTurnRubric(input: {
     strengths: strengths.slice(0, 3),
     gaps: gaps.slice(0, 3),
     probe: probeByStage[stage],
+  };
+}
+
+export function summarizeScore(score: EvaluationScore): string {
+  const dimensions = [
+    score.technicalAccuracy,
+    score.communication,
+    score.confidence,
+    score.reasoning,
+    score.completeness,
+  ];
+  const average = Math.round(dimensions.reduce((sum, value) => sum + value, 0) / dimensions.length);
+  if (average >= 85) return "Excellent";
+  if (average >= 72) return "Strong";
+  if (average >= 60) return "Solid";
+  return "Needs Work";
+}
+
+export interface VsatScoring {
+  answerScore: number;
+  imageScore: number;
+  totalScore: number;
+  isMathOrAptitude: boolean;
+  requiresHandwriting: boolean;
+}
+
+export function calculateVsatScore(
+  answerEvaluation: { voiceScore: number; confidence: number },
+  imageVerification?: { score: number }
+): VsatScoring {
+  const isMathOrAptitude = imageVerification !== undefined;
+  const answerScore = Math.min(2, Math.max(0, Math.round(answerEvaluation.voiceScore * 2)));
+  const imageScore = isMathOrAptitude
+    ? imageVerification?.score ?? 0
+    : 0;
+
+  return {
+    answerScore,
+    imageScore,
+    totalScore: answerScore + imageScore,
+    isMathOrAptitude,
+    requiresHandwriting: isMathOrAptitude,
   };
 }
